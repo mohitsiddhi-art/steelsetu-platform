@@ -25,6 +25,8 @@ import {
   ReceivePurchaseOrderResult,
   DeskReports,
   Result,
+  StockDepth,
+  StockItemDetail,
   InviteStatus,
   bootstrapMerchant,
   createCustomer,
@@ -35,6 +37,9 @@ import {
   getPartyStatement,
   getReports,
   getSnapshot,
+  getStockDepth,
+  getStockItemDetail,
+  reverseStockMovement,
   inviteMember,
   issueDocument,
   listMembers,
@@ -252,4 +257,24 @@ export async function loadReportsAction(input?: {
   to?: string | null;
 }): Promise<DeskReports> {
   return getReports(input);
+}
+
+/* ---- stock depth -------------------------------------------------------- */
+
+/** Valuation, FIFO age, the low-stock and slow-moving worklists. */
+export async function loadStockDepthAction(): Promise<StockDepth> {
+  return getStockDepth();
+}
+
+/** One item with its append-only movement history. */
+export async function loadStockItemAction(stockItemId: string): Promise<StockItemDetail | null> {
+  return getStockItemDetail(stockItemId);
+}
+
+/** Post the guided correction for a movement (a new opposite ADJUST row). */
+export async function reverseStockMovementAction(input: {
+  movementId: string;
+  reason?: string;
+}): Promise<Result<{ balanceAfter: number; quantityDelta: number }>> {
+  return reverseStockMovement(input);
 }

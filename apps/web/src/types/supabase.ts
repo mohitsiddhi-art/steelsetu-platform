@@ -1000,6 +1000,11 @@ export interface Database {
         Args: { p_email: string; p_role?: string };
         Returns: string;
       };
+      /** Co-member contacts for the caller's own tenant (SECURITY DEFINER, migration 020). */
+      get_co_member_contacts: {
+        Args: Record<string, never>;
+        Returns: { user_id: string; email: string | null; full_name: string | null }[];
+      };
       get_quote_by_token: {
         Args: { p_token: string };
         Returns: Json;

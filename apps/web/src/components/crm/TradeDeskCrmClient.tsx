@@ -16,6 +16,7 @@ import {
   Plus,
   Printer,
   RefreshCw,
+  RotateCcw,
   Send,
   Settings2,
   ShoppingCart,
@@ -38,6 +39,8 @@ import {
   loadMembers,
   loadPartyStatement,
   loadReports,
+  loadStockDepth,
+  loadStockItem,
   peekDocumentNumber,
   postAdjustmentNote,
   postPayment,
@@ -45,6 +48,7 @@ import {
   postStockMovement,
   receivePurchaseOrder,
   removeMember,
+  reverseStockMovement,
   updateDocumentStatus,
   updateMemberRole,
   updateMerchantSettings,
@@ -62,6 +66,9 @@ import {
   type MerchantSettingsInput,
   type PartyStatement,
   type ReceivePurchaseOrderInput,
+  type StockDepth,
+  type StockDepthRow,
+  type StockItemDetail,
 } from '@/services/crmService';
 
 /** The roles the database accepts (`merchant_members_role_check`). */
@@ -135,6 +142,8 @@ export default function TradeDeskCrmClient({ initialRfqs }: { initialRfqs: unkno
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [tab, setTab] = useState<TabKey>('pipeline');
+  /** A stock item the low-stock worklist wants turned into a purchase order. */
+  const [pendingPo, setPendingPo] = useState<{ item: StockDepthRow; quantity: number } | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -343,6 +352,8 @@ export default function TradeDeskCrmClient({ initialRfqs }: { initialRfqs: unkno
             })
           }
           peekNumber={peekDocumentNumber}
+          prefill={pendingPo}
+          onPrefillConsumed={() => setPendingPo(null)}
         />
       )}
 
@@ -350,10 +361,20 @@ export default function TradeDeskCrmClient({ initialRfqs }: { initialRfqs: unkno
         <StockTab
           stock={snapshot.stock}
           busy={busy}
+          refreshKey={snapshot.stock.reduce((s, i) => s + i.quantity, 0)}
           onAdd={(input) => run('Add stock item', () => addStockItem(input), (s) => `${s.sku} added.`)}
           onMove={(input) =>
             run('Post movement', () => postStockMovement(input), (r) => `Movement posted — balance now ${r.balanceAfter}.`)
           }
+          onReverse={(input) =>
+            run('Reverse movement', () => reverseStockMovement(input), (r) =>
+              `Correction posted (${r.quantityDelta > 0 ? '+' : ''}${r.quantityDelta}) — balance now ${r.balanceAfter}.`
+            )
+          }
+          onRaisePo={(item) => {
+            setPendingPo({ item, quantity: item.shortfallQty > 0 ? item.shortfallQty : 1 });
+            setTab('documents');
+          }}
         />
       )}
 
@@ -872,6 +893,8 @@ function DocumentsTab({
   onPostNote,
   onReceive,
   peekNumber,
+  prefill,
+  onPrefillConsumed,
 }: {
   documents: ErpDocument[];
   customers: ErpCustomer[];
@@ -890,6 +913,9 @@ function DocumentsTab({
   }) => Promise<unknown>;
   onReceive: (input: ReceivePurchaseOrderInput) => Promise<unknown>;
   peekNumber: (t: DocumentType) => Promise<string>;
+  /** A purchase order raised from the stock low-stock worklist. */
+  prefill?: { item: StockDepthRow; quantity: number } | null;
+  onPrefillConsumed?: () => void;
 }) {
   const [step, setStep] = useState(1);
   const [docType, setDocType] = useState<DocumentType>('TAX_INVOICE');
@@ -907,6 +933,34 @@ function DocumentsTab({
   const [preview, setPreview] = useState('');
   const [lastResult, setLastResult] = useState<IssueDocumentResult | null>(null);
   const [openDoc, setOpenDoc] = useState<string | null>(null);
+  const [prefillNotice, setPrefillNotice] = useState<string | null>(null);
+
+  // A purchase order raised from the stock low-stock worklist: seed the wizard
+  // with the item and the shortfall, then let the trader pick the vendor.
+  useEffect(() => {
+    if (!prefill) return;
+    const { item, quantity } = prefill;
+    setDocType('PURCHASE_ORDER');
+    setStep(1);
+    setPartyId('');
+    setPartyName('');
+    setPartyGstin('');
+    setLines([
+      {
+        ...emptyLine(),
+        stockItemId: item.itemId,
+        description: item.description,
+        hsn: item.hsn ?? '',
+        uom: item.uom,
+        quantity: String(quantity),
+        ratePerUnit: item.avgCostPerUnit > 0 ? String(item.avgCostPerUnit) : '',
+      },
+    ]);
+    setPrefillNotice(
+      `Raised from the low-stock worklist: ${item.sku} is at ${item.quantity} ${item.uom} against a reorder level of ${item.reorderLevel}. Pick the vendor — the line is prefilled.`
+    );
+    onPrefillConsumed?.();
+  }, [prefill, onPrefillConsumed]);
 
   const docCount = documents.length;
 
@@ -1003,6 +1057,20 @@ function DocumentsTab({
 
   return (
     <div className="space-y-6">
+      {prefillNotice && (
+        <div className="flex items-start gap-2 rounded-xl border border-blue-800 bg-blue-950/40 px-3 py-2.5 text-xs text-blue-200">
+          <ClipboardList size={14} className="mt-0.5 shrink-0" />
+          <span className="flex-1">{prefillNotice}</span>
+          <button
+            type="button"
+            onClick={() => setPrefillNotice(null)}
+            className="text-blue-300 hover:text-white"
+            aria-label="Dismiss"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
       <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-sm font-bold text-white">Issue a 4-in-1 document</h2>
@@ -1796,11 +1864,16 @@ function PrintRow({ label, value, strong }: { label: string; value: string; stro
 function StockTab({
   stock,
   busy,
+  refreshKey,
   onAdd,
   onMove,
+  onReverse,
+  onRaisePo,
 }: {
   stock: ErpStockItem[];
   busy: boolean;
+  /** Changes whenever the parent's snapshot refreshes, so the depth reloads. */
+  refreshKey: number;
   onAdd: (input: {
     sku: string;
     description: string;
@@ -1817,6 +1890,8 @@ function StockTab({
     quantityDelta: number;
     reason?: string;
   }) => Promise<unknown>;
+  onReverse: (input: { movementId: string; reason?: string }) => Promise<unknown>;
+  onRaisePo: (item: StockDepthRow) => void;
 }) {
   const [item, setItem] = useState({
     sku: '',
@@ -1835,42 +1910,115 @@ function StockTab({
     reason: '',
   });
 
+  const [depth, setDepth] = useState<StockDepth | null>(null);
+  const [depthLoading, setDepthLoading] = useState(true);
+  const [openItemId, setOpenItemId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<StockItemDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [pendingReverse, setPendingReverse] = useState<string | null>(null);
+  const [reverseReason, setReverseReason] = useState('');
+
+  const loadDepth = useCallback(async () => {
+    setDepthLoading(true);
+    try {
+      setDepth(await loadStockDepth());
+    } finally {
+      setDepthLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadDepth();
+  }, [loadDepth, refreshKey]);
+
+  const openItem = useCallback(async (id: string) => {
+    setOpenItemId(id);
+    setDetailLoading(true);
+    setPendingReverse(null);
+    setReverseReason('');
+    try {
+      setDetail(await loadStockItem(id));
+    } finally {
+      setDetailLoading(false);
+    }
+  }, []);
+
   return (
     <div className="space-y-6">
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {[
+          { label: 'Stock items', value: String(depth?.totals.items ?? stock.length), tone: 'text-slate-100' },
+          { label: 'Stock value', value: inr(depth?.totals.valueInr ?? 0), tone: 'text-slate-100' },
+          { label: 'At / below reorder', value: String(depth?.totals.belowReorder ?? 0), tone: 'text-amber-300' },
+          { label: 'Slow moving', value: String(depth?.totals.slowMoving ?? 0), tone: 'text-orange-300' },
+        ].map((t) => (
+          <div key={t.label} className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4">
+            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{t.label}</p>
+            <p className={`mt-1 text-lg font-bold ${t.tone}`}>{t.value}</p>
+          </div>
+        ))}
+      </section>
+
       <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
-        <h2 className="text-sm font-bold text-white">Stock on hand</h2>
-        {stock.length === 0 ? (
-          <p className="mt-2 text-xs text-slate-500">No stock items yet — add one below with its opening quantity.</p>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-2 text-sm font-bold text-white">
+              <AlertTriangle size={14} className="text-amber-400" /> Low stock — reorder worklist
+            </h2>
+            <p className="mt-0.5 text-[11px] text-slate-400">
+              Items at or below their reorder level, most urgent first. &ldquo;Raise PO&rdquo; opens the issue wizard with
+              the line prefilled and a purchase order selected — you only pick the vendor.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadDepth()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 px-2.5 py-1.5 text-[11px] font-medium text-slate-300 hover:bg-slate-800"
+          >
+            <RefreshCw size={12} className={depthLoading ? 'animate-spin' : ''} /> Refresh
+          </button>
+        </div>
+
+        {depthLoading && !depth ? (
+          <p className="mt-3 flex items-center gap-2 text-xs text-slate-400">
+            <Loader2 size={13} className="animate-spin" /> Reading stock…
+          </p>
+        ) : (depth?.lowStock ?? []).length === 0 ? (
+          <p className="mt-3 text-xs text-slate-500">
+            Nothing at or below its reorder level. Set a reorder level on an item to see it here.
+          </p>
         ) : (
           <div className="mt-3 overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-300">
+            <table className="w-full min-w-[620px] text-left text-xs text-slate-300">
               <thead className="border-b border-slate-800 text-[10px] uppercase text-slate-500">
                 <tr>
                   <th className="py-2 pr-4">SKU</th>
-                  <th className="py-2 pr-4">Description</th>
-                  <th className="py-2 pr-4">Grade</th>
-                  <th className="py-2 pr-4 text-right">Qty</th>
-                  <th className="py-2 pr-4 text-right">Reorder</th>
-                  <th className="py-2 text-right">Value</th>
+                  <th className="py-2 pr-4">Item</th>
+                  <th className="py-2 pr-4 text-right">On hand</th>
+                  <th className="py-2 pr-4 text-right">Reorder level</th>
+                  <th className="py-2 pr-4 text-right">Shortfall</th>
+                  <th className="py-2 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60">
-                {stock.map((s) => (
-                  <tr key={s.id}>
-                    <td className="py-2 pr-4 font-mono text-slate-400">{s.sku}</td>
-                    <td className="py-2 pr-4">
-                      {s.description} <span className="text-slate-500">· {s.uom}</span>
+                {depth?.lowStock.map((r) => (
+                  <tr key={r.itemId}>
+                    <td className="py-2 pr-4 font-mono text-slate-400">{r.sku}</td>
+                    <td className="py-2 pr-4">{r.description}</td>
+                    <td className="py-2 pr-4 text-right font-mono text-amber-300">
+                      {r.quantity} {r.uom}
                     </td>
-                    <td className="py-2 pr-4 text-slate-500">{s.grade ?? '—'}</td>
-                    <td
-                      className={`py-2 pr-4 text-right font-mono ${
-                        s.quantity <= s.reorderLevel ? 'text-amber-300' : 'text-slate-100'
-                      }`}
-                    >
-                      {s.quantity}
+                    <td className="py-2 pr-4 text-right font-mono text-slate-500">{r.reorderLevel}</td>
+                    <td className="py-2 pr-4 text-right font-mono">{r.shortfallQty}</td>
+                    <td className="py-2 text-right">
+                      <button
+                        type="button"
+                        onClick={() => onRaisePo(r)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-500"
+                      >
+                        <ShoppingCart size={11} /> Raise PO
+                      </button>
                     </td>
-                    <td className="py-2 pr-4 text-right font-mono text-slate-500">{s.reorderLevel}</td>
-                    <td className="py-2 text-right font-mono">{inr(s.quantity * s.avgCostPerUnit)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -1878,6 +2026,257 @@ function StockTab({
           </div>
         )}
       </section>
+
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+        <h2 className="flex items-center gap-2 text-sm font-bold text-white">
+          <Package size={14} className="text-blue-400" /> Valuation &amp; ageing
+        </h2>
+        <p className="mt-0.5 text-[11px] text-slate-400">
+          Value at average cost, and the age of the oldest unit still on hand — derived by replaying the movements as
+          FIFO lots, because a movement records a delta and a date, never a per-lot allocation. Slow moving means no
+          despatch for {depth?.slowDays ?? 30} days (or, if nothing has ever gone out, stock older than that).
+        </p>
+
+        {(depth?.rows ?? []).length === 0 ? (
+          <p className="mt-3 text-xs text-slate-500">No stock items yet — add one below with its opening quantity.</p>
+        ) : (
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[760px] text-left text-xs text-slate-300">
+              <thead className="border-b border-slate-800 text-[10px] uppercase text-slate-500">
+                <tr>
+                  <th className="py-2 pr-4">SKU</th>
+                  <th className="py-2 pr-4">Description</th>
+                  <th className="py-2 pr-4 text-right">Qty</th>
+                  <th className="py-2 pr-4 text-right">Avg cost</th>
+                  <th className="py-2 pr-4 text-right">Value</th>
+                  <th className="py-2 pr-4 text-right">Oldest lot</th>
+                  <th className="py-2 pr-4 text-right">Last despatch</th>
+                  <th className="py-2 text-right">History</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60">
+                {depth?.rows.map((r) => (
+                  <tr key={r.itemId}>
+                    <td className="py-2 pr-4 font-mono text-slate-400">{r.sku}</td>
+                    <td className="py-2 pr-4">
+                      {r.description} <span className="text-slate-500">· {r.uom}</span>
+                      <span className="ml-2 flex flex-wrap gap-1">
+                        {r.belowReorder && (
+                          <span className="rounded bg-amber-950/70 px-1.5 py-0.5 text-[10px] text-amber-300">
+                            reorder
+                          </span>
+                        )}
+                        {r.slowMoving && (
+                          <span className="rounded bg-orange-950/70 px-1.5 py-0.5 text-[10px] text-orange-300">
+                            slow moving
+                          </span>
+                        )}
+                      </span>
+                    </td>
+                    <td
+                      className={`py-2 pr-4 text-right font-mono ${
+                        r.belowReorder ? 'text-amber-300' : 'text-slate-100'
+                      }`}
+                    >
+                      {r.quantity}
+                    </td>
+                    <td className="py-2 pr-4 text-right font-mono text-slate-400">{inr(r.avgCostPerUnit)}</td>
+                    <td className="py-2 pr-4 text-right font-mono">{inr(r.valueInr)}</td>
+                    <td className="py-2 pr-4 text-right font-mono text-slate-400">
+                      {r.oldestLotAgeDays === null ? '—' : `${r.oldestLotAgeDays} d`}
+                      {r.oldestLotOn && (
+                        <span className="ml-1 text-[10px] text-slate-600">{r.oldestLotOn}</span>
+                      )}
+                    </td>
+                    <td className="py-2 pr-4 text-right font-mono text-slate-400">
+                      {r.lastOutOn ?? '—'}
+                      {r.daysSinceLastOut !== null && (
+                        <span className="ml-1 text-[10px] text-slate-600">({r.daysSinceLastOut} d)</span>
+                      )}
+                    </td>
+                    <td className="py-2 text-right">
+                      <button
+                        type="button"
+                        onClick={() => void openItem(r.itemId)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-800"
+                      >
+                        <ClipboardList size={11} /> Movements ({r.movementCount})
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {depth?.truncated && (
+          <p className="mt-2 text-[10px] text-amber-400">
+            Showing the newest {depth.movementCount} movements, so the age is a recent-window age. A longer history needs
+            paging.
+          </p>
+        )}
+      </section>
+
+      {openItemId && (
+        <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="flex items-center gap-2 text-sm font-bold text-white">
+                <ClipboardList size={14} className="text-blue-400" /> Movement history
+                {detail && <span className="font-mono text-[11px] text-slate-400">{detail.item.sku}</span>}
+              </h2>
+              <p className="mt-0.5 text-[11px] text-slate-400">
+                Append-only: nothing here can be edited or deleted. A correction posts a new opposite ADJUST row, which
+                is what the Reverse button does.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setOpenItemId(null);
+                setDetail(null);
+                setPendingReverse(null);
+              }}
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-300 hover:bg-slate-800"
+            >
+              <X size={12} /> Close
+            </button>
+          </div>
+
+          {detailLoading && (
+            <p className="mt-3 flex items-center gap-2 text-xs text-slate-400">
+              <Loader2 size={13} className="animate-spin" /> Reading the history…
+            </p>
+          )}
+
+          {detail && !detailLoading && (
+            <>
+              <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-[11px] text-slate-400">
+                <span>
+                  On hand <span className="font-mono text-slate-100">{detail.item.quantity} {detail.item.uom}</span>
+                </span>
+                <span>
+                  Value <span className="font-mono text-slate-100">{inr(detail.item.valueInr)}</span>
+                </span>
+                <span>
+                  Lots open{' '}
+                  <span className="font-mono text-slate-100">
+                    {detail.item.lots.length}
+                    {detail.item.lots.length
+                      ? ` · oldest ${detail.item.lots[0].acquiredOn}`
+                      : ''}
+                  </span>
+                </span>
+              </div>
+
+              {detail.movements.length === 0 ? (
+                <p className="mt-3 text-xs text-slate-500">No movements for this item yet.</p>
+              ) : (
+                <div className="mt-3 overflow-x-auto">
+                  <table className="w-full min-w-[780px] text-left text-xs text-slate-300">
+                    <thead className="border-b border-slate-800 text-[10px] uppercase text-slate-500">
+                      <tr>
+                        <th className="py-2 pr-4">When</th>
+                        <th className="py-2 pr-4">Type</th>
+                        <th className="py-2 pr-4 text-right">Δ</th>
+                        <th className="py-2 pr-4 text-right">Balance</th>
+                        <th className="py-2 pr-4">Reason</th>
+                        <th className="py-2 pr-4">Document</th>
+                        <th className="py-2 text-right">Correct</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      {detail.movements.map((m) => (
+                        <tr key={m.id}>
+                          <td className="py-2 pr-4 font-mono text-slate-500">
+                            {new Date(m.createdAt).toLocaleString('en-IN')}
+                          </td>
+                          <td className="py-2 pr-4">
+                            <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px]">{m.movementType}</span>
+                          </td>
+                          <td
+                            className={`py-2 pr-4 text-right font-mono ${
+                              m.quantityDelta < 0 ? 'text-amber-300' : 'text-emerald-300'
+                            }`}
+                          >
+                            {m.quantityDelta > 0 ? '+' : ''}
+                            {m.quantityDelta}
+                          </td>
+                          <td className="py-2 pr-4 text-right font-mono text-slate-400">
+                            {m.balanceAfter ?? '—'}
+                          </td>
+                          <td className="py-2 pr-4 text-slate-400">{m.reason ?? '—'}</td>
+                          <td className="py-2 pr-4 font-mono text-[10px] text-slate-500">{m.documentNumber ?? '—'}</td>
+                          <td className="py-2 text-right">
+                            {!m.reversible ? (
+                              <span className="text-[10px] text-slate-500" title={m.blockedReason}>
+                                not reversible
+                              </span>
+                            ) : pendingReverse === m.id ? (
+                              <span className="inline-flex flex-col items-end gap-1">
+                                <input
+                                  value={reverseReason}
+                                  onChange={(e) => setReverseReason(e.target.value)}
+                                  placeholder={m.reversalReason}
+                                  className="w-56 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-white outline-none focus:border-blue-500"
+                                />
+                                <span className="flex gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={async () => {
+                                      await onReverse({ movementId: m.id, reason: reverseReason || undefined });
+                                      setPendingReverse(null);
+                                      setReverseReason('');
+                                      await openItem(openItemId);
+                                    }}
+                                    className="rounded-lg bg-amber-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
+                                  >
+                                    Post opposite {m.reversalQuantityDelta > 0 ? '+' : ''}
+                                    {m.reversalQuantityDelta}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setPendingReverse(null);
+                                      setReverseReason('');
+                                    }}
+                                    className="rounded-lg border border-slate-700 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-800"
+                                  >
+                                    Cancel
+                                  </button>
+                                </span>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPendingReverse(m.id);
+                                  setReverseReason('');
+                                }}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-800"
+                              >
+                                <RotateCcw size={11} /> Reverse
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {detail.movements.some((m) => m.documentId) && (
+                <p className="mt-2 text-[10px] text-amber-400">
+                  A movement raised by a document is reversed for stock only — its ledger voucher stays as posted,
+                  because the ledger is append-only too. Correct the money with a credit or debit note on the document.
+                </p>
+              )}
+            </>
+          )}
+        </section>
+      )}
 
       <section className="grid gap-4 lg:grid-cols-2">
         <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
@@ -2177,8 +2576,17 @@ function SettingsTab({
           <ul className="mt-3 divide-y divide-slate-800/70">
             {members.map((m) => (
               <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
-                <span className="font-mono text-[11px] text-slate-400">
-                  {m.userId.slice(0, 8)}…{m.userId.slice(-4)}
+                <span className="min-w-0">
+                  {m.fullName || m.email ? (
+                    <>
+                      <span className="block truncate text-slate-200">{m.fullName || 'Teammate'}</span>
+                      <span className="block truncate font-mono text-[10px] text-slate-500">{m.email ?? '—'}</span>
+                    </>
+                  ) : (
+                    <span className="font-mono text-[11px] text-slate-400">
+                      {m.userId.slice(0, 8)}…{m.userId.slice(-4)}
+                    </span>
+                  )}
                 </span>
                 <span className="text-[10px] text-slate-500">
                   added {new Date(m.createdAt).toLocaleDateString('en-IN')}
@@ -2209,6 +2617,14 @@ function SettingsTab({
               </li>
             ))}
           </ul>
+        )}
+
+        {members.length > 0 && members.every((m) => !m.email && !m.fullName) && (
+          <p className="mt-2 text-[10px] text-slate-500">
+            Teammate names and emails appear once the additive migration 020 (<code>get_co_member_contacts</code>) is
+            applied — until then only the account id is known, because <code>user_profiles</code> is readable by its own
+            owner only.
+          </p>
         )}
 
         <form

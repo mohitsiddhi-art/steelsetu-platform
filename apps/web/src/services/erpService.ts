@@ -9,6 +9,18 @@ import {
   type ReportDocRow,
   type ReportLedgerRow,
 } from '@/lib/reportMath';
+import {
+  SLOW_MOVING_DAYS,
+  buildStockDepth,
+  canReverse,
+  lowStockWorklist,
+  reversalFor,
+  slowMovingWorklist,
+  stockTotals,
+  type StockDepthRow,
+  type StockItemRow,
+  type StockMovementRow,
+} from '@/lib/stockMath';
 
 /**
  * Trade-desk ERP data access — Module 3, server-only.
@@ -271,23 +283,47 @@ export interface ErpMember {
   userId: string;
   role: string;
   createdAt: string;
+  /** Co-member contact, when migration 020's lookup is available. */
+  email: string | null;
+  fullName: string | null;
 }
 
-/** The tenant's members and their roles. */
+/**
+ * The tenant's members and their roles.
+ *
+ * Contacts come from `get_co_member_contacts()` (a SECURITY DEFINER function
+ * that only ever returns members of the caller's own tenant, because
+ * `user_profiles` is own-row-only). When that function is not deployed yet the
+ * read still works — the contact fields are simply null and the UI shows the
+ * user id instead.
+ */
 export async function listMembers(): Promise<ErpMember[]> {
   const client = await createSupabaseServerClient();
-  const { data, error } = await client
-    .from('merchant_members')
-    .select('id, user_id, role, created_at')
-    .order('created_at', { ascending: true })
-    .limit(100);
+  const [{ data, error }, contacts] = await Promise.all([
+    client.from('merchant_members').select('id, user_id, role, created_at').order('created_at', { ascending: true }).limit(100),
+    (async (): Promise<{ user_id: string; email: string | null; full_name: string | null }[]> => {
+      try {
+        const res = await client.rpc('get_co_member_contacts');
+        return res.error ? [] : (res.data ?? []);
+      } catch {
+        return [];
+      }
+    })(),
+  ]);
   if (error || !data) return [];
-  return data.map((row) => ({
-    id: row.id,
-    userId: row.user_id,
-    role: row.role,
-    createdAt: row.created_at,
-  }));
+
+  const byUser = new Map(contacts.map((c) => [c.user_id, c]));
+  return data.map((row) => {
+    const contact = byUser.get(row.user_id);
+    return {
+      id: row.id,
+      userId: row.user_id,
+      role: row.role,
+      createdAt: row.created_at,
+      email: contact?.email ?? null,
+      fullName: contact?.full_name ?? null,
+    };
+  });
 }
 
 export async function listCustomers(): Promise<ErpCustomer[]> {
@@ -1147,7 +1183,7 @@ export async function updateMemberRole(input: {
 
   return {
     ok: true,
-    data: { id: data.id, userId: data.user_id, role: data.role, createdAt: data.created_at },
+    data: { id: data.id, userId: data.user_id, role: data.role, createdAt: data.created_at, email: null, fullName: null },
   };
 }
 
@@ -2022,4 +2058,192 @@ export async function getReports(input?: { from?: string | null; to?: string | n
     period,
     asOf,
   });
+}
+
+/* ==========================================================================
+ * Stock depth — the fetching half.
+ *
+ * All of the maths (FIFO lot ageing, valuation, slow-moving, the reversal a
+ * correction should post) lives in `lib/stockMath.ts`, which has no client, no
+ * React and no `next/*` import, so it can be exercised with fixtures.
+ *
+ * Nothing here edits a movement: `stock_movements` is append-only and the
+ * balance is trigger-maintained, so a correction is a new opposite row.
+ * ========================================================================== */
+
+export type { StockDepthRow, StockLot } from '@/lib/stockMath';
+
+/** The most movements any one read will pull. Ageing beyond this needs paging. */
+export const STOCK_MOVEMENT_WINDOW = 2000;
+
+export interface StockMovementHistoryRow {
+  id: string;
+  movementType: string;
+  quantityDelta: number;
+  balanceAfter: number | null;
+  reason: string | null;
+  documentId: string | null;
+  /** The raising document's number, when the movement came from one. */
+  documentNumber: string | null;
+  createdAt: string;
+  /** What a guided reversal would post. */
+  reversalQuantityDelta: number;
+  reversalReason: string;
+  reversible: boolean;
+  blockedReason?: string;
+}
+
+export interface StockItemDetail {
+  item: StockDepthRow;
+  /** Newest first, for display. */
+  movements: StockMovementHistoryRow[];
+}
+
+export interface StockDepth {
+  asOf: string;
+  slowDays: number;
+  rows: StockDepthRow[];
+  lowStock: StockDepthRow[];
+  slowMoving: StockDepthRow[];
+  totals: { items: number; valueInr: number; belowReorder: number; slowMoving: number };
+  movementCount: number;
+  /** True when the movement window was hit, so the age is a recent-window age. */
+  truncated: boolean;
+}
+
+/**
+ * Valuation, FIFO age and the two worklists (low stock, slow moving).
+ *
+ * The movement read is capped at `STOCK_MOVEMENT_WINDOW` newest rows; when the
+ * cap is hit `truncated` is set so the UI can say the age is window-based.
+ */
+export async function getStockDepth(): Promise<StockDepth> {
+  const client = await createSupabaseServerClient();
+  const asOf = new Date().toISOString().slice(0, 10);
+
+  const [{ data: itemRows }, { data: moveRows }] = await Promise.all([
+    client.from('stock_items').select('*').order('sku', { ascending: true }).limit(500),
+    client
+      .from('stock_movements')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(STOCK_MOVEMENT_WINDOW),
+  ]);
+
+  const items = (itemRows ?? []) as StockItemRow[];
+  // Newest first for the window, oldest first for the FIFO replay.
+  const movements = ((moveRows ?? []) as StockMovementRow[]).slice().reverse();
+  const rows = buildStockDepth(items, movements, asOf);
+
+  return {
+    asOf,
+    slowDays: SLOW_MOVING_DAYS,
+    rows,
+    lowStock: lowStockWorklist(rows),
+    slowMoving: slowMovingWorklist(rows),
+    totals: stockTotals(rows),
+    movementCount: movements.length,
+    truncated: movements.length >= STOCK_MOVEMENT_WINDOW,
+  };
+}
+
+/** One item with its full movement history and the reversal each row would post. */
+export async function getStockItemDetail(stockItemId: string): Promise<StockItemDetail | null> {
+  if (!stockItemId) return null;
+  const client = await createSupabaseServerClient();
+  const asOf = new Date().toISOString().slice(0, 10);
+
+  const { data: itemRow } = await client.from('stock_items').select('*').eq('id', stockItemId).maybeSingle();
+  if (!itemRow) return null;
+
+  const { data: moveRows } = await client
+    .from('stock_movements')
+    .select('*')
+    .eq('stock_item_id', stockItemId)
+    .order('created_at', { ascending: true });
+
+  const movements = (moveRows ?? []) as StockMovementRow[];
+  const [item] = buildStockDepth([itemRow as StockItemRow], movements, asOf);
+
+  const docIds = [...new Set(movements.map((m) => m.document_id).filter((id): id is string => Boolean(id)))];
+  const docNumbers = new Map<string, string>();
+  if (docIds.length > 0) {
+    const { data: docRows } = await client.from('erp_documents').select('id, doc_number').in('id', docIds);
+    for (const d of docRows ?? []) docNumbers.set(d.id as string, d.doc_number as string);
+  }
+
+  const history: StockMovementHistoryRow[] = movements
+    .slice()
+    .reverse()
+    .map((m) => {
+      const rev = reversalFor(m);
+      const check = canReverse(m, item.quantity);
+      return {
+        id: m.id,
+        movementType: m.movement_type,
+        quantityDelta: num(m.quantity_delta),
+        balanceAfter: m.balance_after === null || m.balance_after === undefined ? null : num(m.balance_after),
+        reason: m.reason ?? null,
+        documentId: m.document_id ?? null,
+        documentNumber: m.document_id ? docNumbers.get(m.document_id) ?? null : null,
+        createdAt: m.created_at,
+        reversalQuantityDelta: rev.quantityDelta,
+        reversalReason: rev.reason,
+        reversible: check.ok,
+        blockedReason: check.reason,
+      };
+    });
+
+  return { item, movements: history };
+}
+
+/**
+ * Post the guided correction for a movement: a new opposite ADJUST row.
+ *
+ * Refused when it would take the item below zero — goods that have since been
+ * despatched cannot be un-received. A movement that came from a document is
+ * reversed for stock only; its ledger voucher is untouched, because the ledger is
+ * append-only too and a money correction is a credit/debit note.
+ */
+export async function reverseStockMovement(input: {
+  movementId: string;
+  reason?: string;
+}): Promise<Result<{ balanceAfter: number; quantityDelta: number }>> {
+  if (!input.movementId) return { ok: false, error: 'Missing movement.' };
+
+  const client = await createSupabaseServerClient();
+  const { data: movement } = await client
+    .from('stock_movements')
+    .select('*')
+    .eq('id', input.movementId)
+    .maybeSingle();
+  if (!movement) return { ok: false, error: 'That movement is not in your trade desk.' };
+
+  const { data: item } = await client
+    .from('stock_items')
+    .select('id, sku, quantity')
+    .eq('id', movement.stock_item_id)
+    .maybeSingle();
+  if (!item) return { ok: false, error: 'The stock item for that movement is no longer in your trade desk.' };
+
+  const check = canReverse(movement as StockMovementRow, num(item.quantity));
+  if (!check.ok) return { ok: false, error: check.reason ?? 'That movement cannot be reversed.' };
+
+  const rev = reversalFor(movement as StockMovementRow);
+  const reason = input.reason?.trim() || rev.reason;
+
+  const { data, error } = await client
+    .from('stock_movements')
+    .insert({
+      merchant_id: movement.merchant_id,
+      stock_item_id: movement.stock_item_id,
+      movement_type: 'ADJUST',
+      quantity_delta: rev.quantityDelta,
+      reason,
+    })
+    .select('balance_after')
+    .single();
+  if (error || !data) return { ok: false, error: error?.message ?? 'The reversal could not be posted.' };
+
+  return { ok: true, data: { balanceAfter: num(data.balance_after), quantityDelta: rev.quantityDelta } };
 }

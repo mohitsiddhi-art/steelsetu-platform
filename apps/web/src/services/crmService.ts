@@ -13,6 +13,8 @@ import {
   loadMerchantAction,
   loadPartyStatementAction,
   loadReportsAction,
+  loadStockDepthAction,
+  loadStockItemAction,
   peekDocumentNumberAction,
   postAdjustmentNoteAction,
   postLedgerAction,
@@ -21,6 +23,7 @@ import {
   postStockMovementAction,
   receivePurchaseOrderAction,
   removeMemberAction,
+  reverseStockMovementAction,
   updateDocumentStatusAction,
   updateMemberRoleAction,
   updateMerchantSettingsAction,
@@ -53,6 +56,10 @@ import type {
   ReceivePurchaseOrderInput,
   ReceivePurchaseOrderResult,
   Result,
+  StockDepth,
+  StockDepthRow,
+  StockItemDetail,
+  StockLot,
 } from '@/services/erpService';
 
 /**
@@ -97,6 +104,10 @@ export type {
   ReceivePurchaseOrderInput,
   ReceivePurchaseOrderResult,
   Result,
+  StockDepth,
+  StockDepthRow,
+  StockItemDetail,
+  StockLot,
 };
 
 /** Empty snapshot used before the first load resolves. */
@@ -209,6 +220,24 @@ export async function receivePurchaseOrder(
 /** GST summary, daybook, receivable ageing and the credit-limit report. */
 export async function loadReports(input?: { from?: string | null; to?: string | null }): Promise<DeskReports> {
   return loadReportsAction(input);
+}
+
+/** Valuation, FIFO stock age, and the low-stock / slow-moving worklists. */
+export async function loadStockDepth(): Promise<StockDepth> {
+  return loadStockDepthAction();
+}
+
+/** One stock item with its append-only movement history. */
+export async function loadStockItem(stockItemId: string): Promise<StockItemDetail | null> {
+  return loadStockItemAction(stockItemId);
+}
+
+/** Post the guided correction for a movement (a new opposite ADJUST row). */
+export async function reverseStockMovement(input: {
+  movementId: string;
+  reason?: string;
+}): Promise<Result<{ balanceAfter: number; quantityDelta: number }>> {
+  return reverseStockMovementAction(input);
 }
 
 export async function addCustomer(input: {
