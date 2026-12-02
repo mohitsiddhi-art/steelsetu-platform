@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   CommunityRoomId,
   CommunityRoom,
@@ -17,6 +17,8 @@ import {
 import PollWidget from './PollWidget';
 import QuestionCard from './QuestionCard';
 import ConvertToRfqModal from './ConvertToRfqModal';
+import AskQuestionForm from './AskQuestionForm';
+import PostBuyRequirementForm from './PostBuyRequirementForm';
 import { TrendingUp, ShieldCheck, Search, Zap, Truck } from 'lucide-react';
 
 export default function CommunityFeed() {
@@ -29,23 +31,24 @@ export default function CommunityFeed() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedBuyForRfq, setSelectedBuyForRfq] = useState<BuyRequirementItem | null>(null);
 
-  useEffect(() => {
-    async function load() {
-      const [r, p, q, b, l] = await Promise.all([
-        getRooms(),
-        getPoll(),
-        getTechnicalQas(),
-        getBuyRequirements(),
-        getLogisticsUpdates(),
-      ]);
-      setRooms(r);
-      setPoll(p);
-      setQas(q);
-      setBuys(b);
-      setLogistics(l);
-    }
-    load();
+  const load = useCallback(async () => {
+    const [r, p, q, b, l] = await Promise.all([
+      getRooms(),
+      getPoll(),
+      getTechnicalQas(),
+      getBuyRequirements(),
+      getLogisticsUpdates(),
+    ]);
+    setRooms(r);
+    setPoll(p);
+    setQas(q);
+    setBuys(b);
+    setLogistics(l);
   }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const filteredQas = qas.filter(
     (item) =>
@@ -169,6 +172,8 @@ export default function CommunityFeed() {
               <span className="text-xs text-slate-400">Showing verified buyer inquiries</span>
             </div>
 
+            <PostBuyRequirementForm onPosted={load} />
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {filteredBuys.map((buy) => (
                 <div key={buy.id} className="ss-glass rounded-2xl p-5 border border-white/10 flex flex-col justify-between gap-4">
@@ -208,9 +213,11 @@ export default function CommunityFeed() {
               <span className="text-xs text-slate-400">Expert peer-verified answers</span>
             </div>
 
+            <AskQuestionForm onPosted={load} />
+
             <div className="space-y-4">
               {filteredQas.map((qa) => (
-                <QuestionCard key={qa.id} item={qa} />
+                <QuestionCard key={qa.id} item={qa} onAnswered={load} />
               ))}
             </div>
           </div>

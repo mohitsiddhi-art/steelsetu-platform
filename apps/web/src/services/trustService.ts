@@ -102,6 +102,79 @@ export async function getTrustBadgeCatalogue(): Promise<TrustBadge[]> {
   return (data ?? []).map(toBadge);
 }
 
+/** A scoreboard row: a supplier plus its trust score, tier and badges. */
+export interface TrustScoreboardRow {
+  supplierId: string;
+  name: string;
+  city: string;
+  supplierType: string;
+  trustScore: number;
+  tier: string;
+  verificationStatus: VerificationStatus;
+  badges: TrustBadge[];
+  lastComputedAt: string | null;
+}
+
+/**
+ * The top suppliers by trust score, for the /trust scoreboard.
+ *
+ * Read-only, and uses the browser-safe anon client (`supplier_trust_scores`,
+ * `suppliers`, `supplier_badges` and `trust_badges` all have public SELECT
+ * policies), so it is safe to call from a client component. Values are read
+ * verbatim from the database — the UI never invents a score, tier or badge.
+ */
+export async function getTrustScoreboard(limit = 12): Promise<TrustScoreboardRow[]> {
+  const { data: scores, error } = await supabase
+    .from('supplier_trust_scores')
+    .select('supplier_id, trust_score, verification_status, tier, last_computed_at')
+    .order('trust_score', { ascending: false })
+    .limit(limit);
+
+  if (error) {
+    console.error('[trustService] getTrustScoreboard failed:', error.message);
+    return [];
+  }
+  if (!scores || scores.length === 0) return [];
+
+  const ids = scores.map((row) => row.supplier_id);
+
+  const [{ data: suppliers }, { data: awarded }, { data: badges }] = await Promise.all([
+    supabase.from('suppliers').select('id, name, city, supplier_type').in('id', ids),
+    supabase.from('supplier_badges').select('supplier_id, badge_code').in('supplier_id', ids),
+    supabase
+      .from('trust_badges')
+      .select('code, label, description, min_score, accent_color')
+      .order('sort_order', { ascending: true }),
+  ]);
+
+  const supplierById = new Map((suppliers ?? []).map((row) => [row.id, row]));
+  const badgeByCode = new Map((badges ?? []).map((row) => [row.code, toBadge(row)]));
+
+  const badgesBySupplier = new Map<string, TrustBadge[]>();
+  for (const row of awarded ?? []) {
+    const badge = badgeByCode.get(row.badge_code);
+    if (!badge) continue;
+    const list = badgesBySupplier.get(row.supplier_id) ?? [];
+    list.push(badge);
+    badgesBySupplier.set(row.supplier_id, list);
+  }
+
+  return scores.map((row) => {
+    const supplier = supplierById.get(row.supplier_id);
+    return {
+      supplierId: row.supplier_id,
+      name: supplier?.name ?? row.supplier_id,
+      city: supplier?.city ?? '—',
+      supplierType: supplier?.supplier_type ?? 'supplier',
+      trustScore: Number(row.trust_score) || 0,
+      tier: row.tier,
+      verificationStatus: row.verification_status as VerificationStatus,
+      badges: badgesBySupplier.get(row.supplier_id) ?? [],
+      lastComputedAt: row.last_computed_at,
+    };
+  });
+}
+
 /**
  * A supplier's trust profile, or `null` when the supplier has no scoreboard
  * row yet (which is the expected state for every supplier until scoring runs).

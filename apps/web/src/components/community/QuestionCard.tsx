@@ -3,11 +3,19 @@
 import { TechnicalQaItem, upvoteQuestion } from '@/services/communityService';
 import { ThumbsUp, MessageSquare, CheckCircle2 } from 'lucide-react';
 import { useState } from 'react';
+import AnswerForm from './AnswerForm';
 
-export default function QuestionCard({ item }: { item: TechnicalQaItem }) {
+export default function QuestionCard({
+  item,
+  onAnswered,
+}: {
+  item: TechnicalQaItem;
+  onAnswered?: () => void;
+}) {
   const [upvotes, setUpvotes] = useState(item.upvotes);
   const [voted, setVoted] = useState(false);
   const [pending, setPending] = useState(false);
+  const [showAnswer, setShowAnswer] = useState(false);
 
   async function handleUpvote() {
     if (pending) return;
@@ -72,12 +80,29 @@ export default function QuestionCard({ item }: { item: TechnicalQaItem }) {
             <span className="font-mono font-bold">{upvotes}</span>
           </button>
 
-          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-white/5 border border-white/10 rounded-xl text-slate-300">
+          <button
+            type="button"
+            onClick={() => setShowAnswer((v) => !v)}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-white/5 border border-white/10 rounded-xl text-slate-300 hover:border-white/20 transition-colors"
+          >
             <MessageSquare size={13} />
             <span className="font-mono font-bold">{item.repliesCount}</span>
-          </div>
+            <span className="hidden sm:inline">{showAnswer ? 'Close' : 'Answer'}</span>
+          </button>
         </div>
       </div>
+
+      {showAnswer && (
+        <div className="mt-4 border-t border-white/5 pt-4">
+          <AnswerForm
+            questionId={item.id}
+            onPosted={() => {
+              setShowAnswer(false);
+              onAnswered?.();
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 }

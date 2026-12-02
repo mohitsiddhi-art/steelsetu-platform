@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import MarketingHeader from '@/components/layout/MarketingHeader';
 import SiteFooter from '@/components/layout/SiteFooter';
 import OpenComplaintButton from '@/components/trust/OpenComplaintButton';
+import TrustScoreboard from '@/components/trust/TrustScoreboard';
 
 export const metadata: Metadata = {
   title: 'Steel Quality & Trust | Steelsetu',
@@ -23,7 +24,9 @@ export default function TrustPage() {
             We source steel only from verified mills with documented quality certifications. If you encounter any discrepancy in weight, gauge, coating, or material specifications, use the official channel below to ensure your concern is documented and fast-tracked for resolution.
           </p>
 
-          <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800">
+          <TrustScoreboard />
+
+          <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 mt-12">
             <h2 className="text-xl font-bold text-white mb-4">
               Quality Concerns & Redressal
             </h2>
