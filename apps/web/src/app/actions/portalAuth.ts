@@ -5,6 +5,24 @@ import { createSupabaseServerClient } from '@/lib/supabaseServer';
 import { isPlausibleEmail } from '@/lib/email';
 
 /**
+ * True when Supabase refused the request *only* because the account's email has
+ * not been confirmed.
+ *
+ * Surfacing this distinctly matters: the generic copy ("that email and password
+ * combination did not match") sends the user off to reset a password that was
+ * never wrong, and it hides an account that genuinely exists. Supabase reports
+ * this as the `email_not_confirmed` code, with `Email not confirmed` as the
+ * message.
+ */
+function isEmailNotConfirmed(
+  error: { message?: string; code?: string } | null | undefined
+): boolean {
+  if (!error) return false;
+  const code = (error as { code?: string }).code ?? '';
+  return code === 'email_not_confirmed' || /email[\s_-]*not[\s_-]*confirmed/i.test(error.message ?? '');
+}
+
+/**
  * Portal sign-up and sign-in.
  *
  * These are Server Actions rather than client-side Auth calls, because the
@@ -114,6 +132,9 @@ export async function signUpAction(input: SignUpInput): Promise<AuthActionResult
     });
 
     if (signInError) {
+      if (isEmailNotConfirmed(signInError)) {
+        return { ok: false, message: 'emailNotConfirmed' };
+      }
       console.error('[portalAuth] sign-in after sign-up failed:', signInError.message);
       return { ok: false, message: 'signUpFailed' };
     }
@@ -173,6 +194,9 @@ export async function signInAction(
   });
 
   if (error) {
+    if (isEmailNotConfirmed(error)) {
+      return { ok: false, message: 'emailNotConfirmed' };
+    }
     return { ok: false, message: 'credentialsRejected' };
   }
 

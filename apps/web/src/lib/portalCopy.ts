@@ -135,6 +135,10 @@ export const VALIDATION_COPY = {
     en: 'Please choose whether you are a buyer or a seller.',
     hi: 'कृपया चुनें कि आप खरीदार हैं या विक्रेता।',
   },
+  emailNotConfirmed: {
+    en: 'This email has not been confirmed yet, so we cannot sign you in. Please use the confirmation link we mailed you, or contact the Steelsetu trade desk and we will help you in.',
+    hi: 'यह ईमेल अभी पुष्ट नहीं हुआ है, इसलिए हम आपको साइन इन नहीं कर सकते। कृपया हमारे भेजे पुष्टि लिंक का उपयोग करें, या Steelsetu ट्रेड डेस्क से संपर्क करें — हम आपकी मदद करेंगे।',
+  },
   credentialsRejected: {
     en: 'That email and password combination did not match. Please try again.',
     hi: 'ईमेल और पासवर्ड का यह संयोजन सही नहीं है। कृपया पुनः प्रयास करें।',
