@@ -2,9 +2,10 @@
 
 import { TechnicalQaItem, upvoteQuestion } from '@/services/communityService';
 import { ThumbsUp, MessageSquare, CheckCircle2 } from 'lucide-react';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import AnswerForm from './AnswerForm';
 import ReportButton from './ReportButton';
+import { isQuestionVoted, markQuestionVoted } from './voteStore';
 
 export default function QuestionCard({
   item,
@@ -18,24 +19,31 @@ export default function QuestionCard({
   const [pending, setPending] = useState(false);
   const [showAnswer, setShowAnswer] = useState(false);
 
+  // Restore this browser's vote after mount — localStorage is client-only, so
+  // reading it during render would break hydration.
+  useEffect(() => {
+    if (isQuestionVoted(item.id)) setVoted(true);
+  }, [item.id]);
+
   async function handleUpvote() {
-    if (pending) return;
+    // Already voted from this browser — do nothing, so the honest server count
+    // is never inflated by a repeat click.
+    if (pending || voted) return;
 
-    if (voted) {
-      // Un-voting is local only: the anonymous upvote row carries no owner
-      // to delete it by, so the count reconciles on the next feed load.
-      setUpvotes((current) => Math.max(current - 1, 0));
-      setVoted(false);
-      return;
-    }
-
-    // Optimistic bump, then reconcile with the database counter.
     setVoted(true);
     setUpvotes((current) => current + 1);
     setPending(true);
     try {
       const fresh = await upvoteQuestion(item.id);
-      if (fresh !== null) setUpvotes(fresh);
+      if (fresh !== null) {
+        setUpvotes(fresh);
+        markQuestionVoted(item.id);
+      } else {
+        // The write did not land — roll the optimistic bump back so the UI
+        // still matches the server.
+        setVoted(false);
+        setUpvotes((current) => Math.max(current - 1, 0));
+      }
     } finally {
       setPending(false);
     }
@@ -71,11 +79,13 @@ export default function QuestionCard({
         <div className="flex items-center gap-3">
           <button
             onClick={handleUpvote}
+            disabled={voted || pending}
+            title={voted ? 'You already upvoted this' : 'Upvote'}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border transition-colors ${
               voted
                 ? 'bg-blue-600 text-white border-blue-500'
                 : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-            }`}
+            } ${pending ? 'opacity-70' : ''}`}
           >
             <ThumbsUp size={13} />
             <span className="font-mono font-bold">{upvotes}</span>

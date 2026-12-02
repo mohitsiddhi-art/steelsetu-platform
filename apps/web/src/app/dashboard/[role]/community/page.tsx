@@ -1,9 +1,10 @@
 import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import Link from 'next/link';
-import { Users, MessageSquare, ShieldCheck, ArrowRight, Flag } from 'lucide-react';
+import { Users, MessageSquare, ShieldCheck, ArrowRight, Flag, HelpCircle, ShoppingCart, FileWarning } from 'lucide-react';
 import { getCurrentProfile } from '@/services/userService';
 import { getCommunityGroups } from '@/services/platformService';
+import { getTechnicalQas, getBuyRequirements } from '@/services/communityService';
 import PortalSectionHeader from '@/components/portal/PortalSectionHeader';
 import PortalCommunity from '@/components/portal/PortalCommunity';
 import PortalEmptyState from '@/components/portal/PortalEmptyState';
@@ -32,7 +33,15 @@ export default async function CommunityPage() {
     redirect('/user-login?next=/dashboard');
   }
 
-  const groups = await getCommunityGroups();
+  // Groups plus the public exchange highlights. All three tables have public
+  // read policies, so no session-bound query is needed for them.
+  const [groups, recentQas, recentBuys] = await Promise.all([
+    getCommunityGroups(),
+    getTechnicalQas(),
+    getBuyRequirements(),
+  ]);
+  const questions = recentQas.slice(0, 3);
+  const buys = recentBuys.slice(0, 3);
 
   // Aggregates are computed from the real rows — never hard-coded.
   const totalMembers = groups.reduce((sum, group) => sum + (group.memberCount || 0), 0);
@@ -50,12 +59,12 @@ export default async function CommunityPage() {
           use the public exchange.
         </p>
 
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <Link
             href="/community"
             className="ss-tap inline-flex items-center justify-between gap-2 rounded-xl border border-ss-line bg-white px-4 py-2.5 text-[0.82rem] font-bold text-ss-text transition-colors hover:border-ss-blue hover:text-ss-blue"
           >
-            Open the Community Hub &amp; Exchange
+            Community Hub &amp; Exchange
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
           <Link
@@ -64,6 +73,13 @@ export default async function CommunityPage() {
           >
             Supplier Trust Scoreboard
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+          <Link
+            href="/trust#quality-claims"
+            className="ss-tap inline-flex items-center justify-between gap-2 rounded-xl border border-ss-line bg-white px-4 py-2.5 text-[0.82rem] font-bold text-ss-text transition-colors hover:border-ss-blue hover:text-ss-blue"
+          >
+            Quality Claims Desk
+            <FileWarning className="h-4 w-4" aria-hidden="true" />
           </Link>
         </div>
 
@@ -94,6 +110,64 @@ export default async function CommunityPage() {
             to the moderation desk and never change any upvote or reply count.
           </span>
         </p>
+      </div>
+
+      {/* Live highlights from the public exchange (read-only). */}
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <div className="rounded-2xl border border-ss-line bg-white p-5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-[0.82rem] font-bold text-ss-text">
+              <HelpCircle className="h-4 w-4 text-ss-blue" aria-hidden="true" />
+              Latest technical Q&amp;A
+            </div>
+            <Link href="/community" className="text-[0.75rem] font-semibold text-ss-blue hover:underline">
+              View all
+            </Link>
+          </div>
+          {questions.length === 0 ? (
+            <p className="mt-3 text-[0.8rem] text-ss-muted">
+              No questions yet — be the first to ask on the hub.
+            </p>
+          ) : (
+            <ul className="mt-3 space-y-2">
+              {questions.map((q) => (
+                <li key={q.id} className="rounded-xl border border-ss-line bg-white px-3 py-2">
+                  <p className="text-[0.82rem] font-semibold leading-snug text-ss-text">{q.title}</p>
+                  <p className="mt-1 text-[0.72rem] text-ss-muted">
+                    {q.standardRef} · {q.upvotes} upvotes · {q.repliesCount} replies
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="rounded-2xl border border-ss-line bg-white p-5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-[0.82rem] font-bold text-ss-text">
+              <ShoppingCart className="h-4 w-4 text-ss-blue" aria-hidden="true" />
+              Latest buy requirements
+            </div>
+            <Link href="/community" className="text-[0.75rem] font-semibold text-ss-blue hover:underline">
+              View all
+            </Link>
+          </div>
+          {buys.length === 0 ? (
+            <p className="mt-3 text-[0.8rem] text-ss-muted">No open buy requirements right now.</p>
+          ) : (
+            <ul className="mt-3 space-y-2">
+              {buys.map((b) => (
+                <li key={b.id} className="rounded-xl border border-ss-line bg-white px-3 py-2">
+                  <p className="text-[0.82rem] font-semibold leading-snug text-ss-text">{b.company}</p>
+                  <p className="mt-0.5 line-clamp-2 text-[0.75rem] text-ss-muted">{b.requirement}</p>
+                  <p className="mt-1 text-[0.72rem] text-ss-muted">
+                    {b.quantityTons} MT · {b.location} · {b.targetPrice}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
 
       <div className="mt-6">

@@ -143,7 +143,7 @@ export default function QualityClaimDesk() {
   }
 
   return (
-    <section className="mt-12">
+    <section id="quality-claims" className="mt-12">
       <div className="flex items-center gap-2">
         <span className="p-2 rounded-xl bg-rose-950/60 border border-rose-800/60 text-rose-300">
           <FileWarning className="h-5 w-5" />

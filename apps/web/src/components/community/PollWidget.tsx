@@ -1,12 +1,22 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { CommunityPoll, votePoll } from '@/services/communityService';
 import { BarChart3, CheckCircle2, Users } from 'lucide-react';
+import { getPollVote, setPollVote } from './voteStore';
 
 export default function PollWidget({ initialPoll }: { initialPoll: CommunityPoll }) {
   const [poll, setPoll] = useState<CommunityPoll>(initialPoll);
   const [loading, setLoading] = useState(false);
+
+  // Restore this browser's choice after mount, so a reload shows the results
+  // it already voted for rather than an open poll that could vote again.
+  useEffect(() => {
+    const stored = getPollVote(initialPoll.id);
+    if (stored) {
+      setPoll((current) => ({ ...current, userVotedOptionId: stored }));
+    }
+  }, [initialPoll.id]);
 
   async function handleVote(optionId: string) {
     if (poll.userVotedOptionId || loading) return;
@@ -14,6 +24,10 @@ export default function PollWidget({ initialPoll }: { initialPoll: CommunityPoll
     try {
       const updated = await votePoll(optionId);
       setPoll(updated);
+      // Only remember the choice once the vote has actually been recorded.
+      if (updated.userVotedOptionId) {
+        setPollVote(poll.id, updated.userVotedOptionId);
+      }
     } finally {
       setLoading(false);
     }

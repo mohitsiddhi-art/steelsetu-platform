@@ -13,6 +13,7 @@ import {
   EyeOff,
   Eye,
   Phone,
+  RefreshCw,
 } from 'lucide-react';
 import type { ModerationQueues } from '@/services/moderationService';
 import {
@@ -22,6 +23,7 @@ import {
   setQuestionActiveAction,
   setReportStatusAction,
 } from '@/app/actions/moderationActions';
+import { recomputeTrustScoresAction } from '@/app/actions/trustActions';
 
 const COMPLAINT_STATUSES = ['open', 'under_review', 'resolved', 'rejected'];
 const REPORT_STATUSES = ['open', 'reviewed', 'dismissed'];
@@ -54,9 +56,25 @@ export default function ModerationClient({ queues }: { queues: ModerationQueues 
   const [questions, setQuestions] = useState(queues.questions);
   const [buys, setBuys] = useState(queues.buyRequirements);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [recomputing, setRecomputing] = useState(false);
 
   function flash(ok: boolean, text: string) {
     setBanner({ ok, text });
+  }
+
+  async function handleRecompute() {
+    setRecomputing(true);
+    setBanner(null);
+    const result = await recomputeTrustScoresAction();
+    setRecomputing(false);
+    if (result.ok) {
+      flash(
+        true,
+        `Trust scores recomputed — ${result.suppliersUpdated ?? 0} suppliers, ${result.badgesWritten ?? 0} badge awards.`
+      );
+    } else {
+      flash(false, result.error ?? 'Recompute failed.');
+    }
   }
 
   async function run(id: string, fn: () => Promise<{ ok: boolean; error?: string }>, okText: string) {
@@ -89,6 +107,22 @@ export default function ModerationClient({ queues }: { queues: ModerationQueues 
           <span>{banner.text}</span>
         </div>
       )}
+
+      {/* Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs text-slate-400">
+          Staff actions are re-verified server-side and enforced by RLS.
+        </p>
+        <button
+          type="button"
+          onClick={handleRecompute}
+          disabled={recomputing}
+          className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-bold text-slate-200 hover:border-slate-600 disabled:opacity-60 transition-colors"
+        >
+          {recomputing ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+          {recomputing ? 'Recomputing…' : 'Recompute trust scores'}
+        </button>
+      </div>
 
       {/* Tabs */}
       <div className="flex flex-wrap gap-2">
