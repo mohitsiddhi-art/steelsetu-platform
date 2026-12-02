@@ -98,7 +98,7 @@ export default async function ErpAuditPage() {
             </h1>
             <p className="mt-1 text-sm text-slate-400">
               Who changed what, when — across the document-status, order-status, stock and ledger trails, with a
-              double-entry and stock-balance check over the last{' '}
+              per-tenant roll-up and a double-entry and stock-balance check over the last{' '}
               <span className="font-mono text-slate-300">{snapshot.window}</span> rows of each.
             </p>
           </div>

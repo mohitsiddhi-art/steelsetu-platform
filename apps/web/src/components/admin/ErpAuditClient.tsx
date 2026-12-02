@@ -10,13 +10,16 @@ import {
   integrityCsv,
   ledgerIssuesCsv,
   stockIssuesCsv,
+  tenantRollupCsv,
   type AuditEvent,
   type AuditFilters,
   type AuditSource,
+  type TenantRollup,
 } from '@/lib/auditMath';
 import type { StaffAuditSnapshot } from '@/services/auditService';
 import {
   AlertTriangle,
+  Building2,
   CheckCircle2,
   Download,
   FileSpreadsheet,
@@ -73,13 +76,14 @@ const when = (iso: string) => {
 };
 
 export default function ErpAuditClient({ snapshot }: { snapshot: StaffAuditSnapshot }) {
-  const [tab, setTab] = useState<'integrity' | 'trail'>('integrity');
+  const [tab, setTab] = useState<'integrity' | 'tenants' | 'trail'>('integrity');
   const [q, setQ] = useState('');
   const [source, setSource] = useState<AuditSource | 'all'>('all');
   const [merchantId, setMerchantId] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [onlyIssues, setOnlyIssues] = useState(false);
+  const [tenantSort, setTenantSort] = useState<'value' | 'documents' | 'findings' | 'stock' | 'recent' | 'name'>('value');
 
   const filters: AuditFilters = useMemo(
     () => ({
@@ -98,6 +102,40 @@ export default function ErpAuditClient({ snapshot }: { snapshot: StaffAuditSnaps
     () => filterAuditEvents({ events: snapshot.events, issueKeys, filters }),
     [snapshot.events, issueKeys, filters]
   );
+
+  // A copy, sorted — `snapshot.tenants` is never mutated (it is the server's).
+  const sortedTenants = useMemo(() => {
+    const list = snapshot.tenants.slice();
+    switch (tenantSort) {
+      case 'documents':
+        return list.sort((a, b) => b.documents.count - a.documents.count || a.merchantId.localeCompare(b.merchantId));
+      case 'findings':
+        return list.sort((a, b) => b.findings.total - a.findings.total || a.merchantId.localeCompare(b.merchantId));
+      case 'stock':
+        return list.sort((a, b) => b.stock.valueInr - a.stock.valueInr || a.merchantId.localeCompare(b.merchantId));
+      case 'recent':
+        return list.sort((a, b) => (b.lastActivityAt ?? '').localeCompare(a.lastActivityAt ?? '') || a.merchantId.localeCompare(b.merchantId));
+      case 'name':
+        return list.sort((a, b) => (a.merchantName ?? a.merchantId).localeCompare(b.merchantName ?? b.merchantId));
+      default:
+        return list.sort((a, b) => b.documents.totalInr - a.documents.totalInr || a.merchantId.localeCompare(b.merchantId));
+    }
+  }, [snapshot.tenants, tenantSort]);
+
+  /**
+   * M4-A drill-down: pick a tenant, pre-filter the trail to it and jump there.
+   * The filters are cleared first so the operator is not silently carrying a
+   * date range or a search term from a previous question.
+   */
+  const drillInto = (id: string) => {
+    setQ('');
+    setSource('all');
+    setFrom('');
+    setTo('');
+    setOnlyIssues(false);
+    setMerchantId(id);
+    setTab('trail');
+  };
 
   const { ledger, stock } = snapshot.integrity;
   const issueCount = ledger.issues.length + stock.issues.length;
@@ -167,6 +205,7 @@ export default function ErpAuditClient({ snapshot }: { snapshot: StaffAuditSnaps
         {(
           [
             ['integrity', 'Integrity', issueCount],
+            ['tenants', 'Tenants', snapshot.tenantTotals.tenants],
             ['trail', 'Audit trail', snapshot.totals.total],
           ] as const
         ).map(([key, label, count]) => (
@@ -188,6 +227,12 @@ export default function ErpAuditClient({ snapshot }: { snapshot: StaffAuditSnaps
             <Download size={13} /> Integrity CSV
           </button>
           <button
+            onClick={() => downloadCsv(csvName('erp-tenants'), tenantRollupCsv(sortedTenants))}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-slate-200 hover:text-white"
+          >
+            <Building2 size={13} /> Tenants CSV ({sortedTenants.length})
+          </button>
+          <button
             onClick={() => downloadCsv(csvName('erp-audit'), auditEventsCsv(filtered))}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-slate-200 hover:text-white"
           >
@@ -202,7 +247,7 @@ export default function ErpAuditClient({ snapshot }: { snapshot: StaffAuditSnaps
         </div>
       </div>
 
-      {tab === 'integrity' ? (
+      {tab === 'integrity' && (
         <div id="ss-audit-area" className="space-y-5">
           {/* Verdict */}
           <section
@@ -364,9 +409,150 @@ export default function ErpAuditClient({ snapshot }: { snapshot: StaffAuditSnaps
             </div>
           </section>
         </div>
-      ) : (
+      )}
+
+      {tab === 'tenants' && (
+        <div id="ss-audit-area" className="space-y-4">
+          {/* Desk-level totals across the tenants below. */}
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {(
+              [
+                ['Tenants in view', String(snapshot.tenantTotals.tenants), `${snapshot.tenantTotals.flagged} flagged`],
+                ['Document value', inr(snapshot.tenantTotals.documentValueInr), `${snapshot.tenantTotals.documents} documents · taxable ${inr(snapshot.tenantTotals.taxableInr)}`],
+                ['Stock value', inr(snapshot.tenantTotals.stockValueInr), `${snapshot.counts.stockItems} items · ${snapshot.counts.stockMovements} movements`],
+                ['Ledger & findings', String(snapshot.tenantTotals.ledgerEntries), `${snapshot.tenantTotals.findings} finding${snapshot.tenantTotals.findings === 1 ? '' : 's'} across the roll-up`],
+              ] as const
+            ).map(([label, value, sub]) => (
+              <div key={label} className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+                <p className="text-[10px] uppercase tracking-wide text-slate-500">{label}</p>
+                <p className="mt-1 font-mono text-xl font-bold text-slate-100">{value}</p>
+                <p className="mt-0.5 text-[11px] text-slate-500">{sub}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/60">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 p-4">
+              <div>
+                <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+                  <Building2 size={15} className="text-ss-orange" /> One row per tenant
+                </h3>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                  Derived from exactly the rows the other tabs read, with the same in-balance definition — so a tenant
+                  flagged here is flagged on the Integrity tab too. Click a row to open its trail.
+                  {snapshot.tenantTotals.tenants === 0 && ' No tenants in view — see the note at the top of the page.'}
+                </p>
+              </div>
+              <label className="flex items-center gap-2 text-[11px] text-slate-400">
+                Sort
+                <select
+                  value={tenantSort}
+                  onChange={(e) => setTenantSort(e.target.value as typeof tenantSort)}
+                  className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200"
+                >
+                  <option value="value">Document value</option>
+                  <option value="documents">Document count</option>
+                  <option value="findings">Findings first</option>
+                  <option value="stock">Stock value</option>
+                  <option value="recent">Most recent activity</option>
+                  <option value="name">Name</option>
+                </select>
+              </label>
+            </div>
+
+            {sortedTenants.length === 0 ? (
+              <p className="p-5 text-xs text-slate-400">No tenants to show.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="text-slate-400">
+                    <tr className="border-b border-slate-800">
+                      <th className="py-2 pl-4 pr-3 font-semibold">Tenant</th>
+                      <th className="py-2 pr-3 text-right font-semibold">Documents</th>
+                      <th className="py-2 pr-3 text-right font-semibold">Doc value</th>
+                      <th className="py-2 pr-3 text-right font-semibold">Stock</th>
+                      <th className="py-2 pr-3 text-right font-semibold">Ledger</th>
+                      <th className="py-2 pr-3 text-right font-semibold">Imbalance</th>
+                      <th className="py-2 pr-3 font-semibold">Findings</th>
+                      <th className="py-2 pr-3 font-semibold">Last activity</th>
+                      <th className="py-2 pr-4 font-semibold" />
+                    </tr>
+                  </thead>
+                  <tbody className="text-slate-300">
+                    {sortedTenants.map((t: TenantRollup) => (
+                      <tr
+                        key={t.merchantId}
+                        onClick={() => drillInto(t.merchantId)}
+                        className={`cursor-pointer border-b border-slate-800/60 hover:bg-slate-800/40 ${t.flagged ? 'bg-amber-950/20' : ''}`}
+                      >
+                        <td className="py-2 pl-4 pr-3">
+                          <div className="flex items-center gap-2">
+                            {t.flagged && <AlertTriangle size={12} className="shrink-0 text-amber-400" />}
+                            <span className="font-semibold text-slate-200">{t.merchantName ?? t.merchantId}</span>
+                            {t.flagged && (
+                              <span className="rounded-md border border-amber-800/60 bg-amber-950/40 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                                flagged
+                              </span>
+                            )}
+                          </div>
+                          <span className="font-mono text-[10px] text-slate-500">{t.merchantId}</span>
+                          {Object.keys(t.documents.byType).length > 0 && (
+                            <span className="ml-2 text-[10px] text-slate-500">
+                              {Object.entries(t.documents.byType)
+                                .map(([k, v]) => `${k}:${v}`)
+                                .join(' · ')}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2 pr-3 text-right font-mono">{t.documents.count}</td>
+                        <td className="py-2 pr-3 text-right font-mono">{inr(t.documents.totalInr)}</td>
+                        <td className="py-2 pr-3 text-right font-mono">
+                          {t.stock.items}
+                          <span className="block text-[10px] text-slate-500">{inr(t.stock.valueInr)}</span>
+                        </td>
+                        <td className="py-2 pr-3 text-right font-mono">{t.ledger.entries}</td>
+                        <td className={`py-2 pr-3 text-right font-mono ${Math.abs(t.ledger.imbalanceInr) > 0.004 ? 'text-amber-300' : 'text-slate-500'}`}>
+                          {inr(t.ledger.imbalanceInr)}
+                        </td>
+                        <td className="py-2 pr-3">
+                          {t.findings.total === 0 ? (
+                            <span className="text-emerald-400">none</span>
+                          ) : (
+                            <span className="text-amber-300">
+                              {t.findings.total}
+                              <span className="block text-[10px] text-slate-500">
+                                {[...t.findings.ledger, ...t.findings.stock]
+                                  .map((i) => ISSUE_KIND_LABEL[i.kind] ?? i.kind)
+                                  .join(' · ')}
+                              </span>
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2 pr-3 whitespace-nowrap font-mono text-slate-400">
+                          {t.lastActivityAt ? when(t.lastActivityAt) : '—'}
+                        </td>
+                        <td className="py-2 pr-4 text-right">
+                          <span className="text-[11px] font-bold text-ss-orange">Trail →</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <p className="text-[11px] leading-relaxed text-slate-500">
+            Marketplace order-status events are <strong className="text-slate-400">not</strong> attributed to a tenant —
+            an order carries no merchant id — so they appear only on the Audit trail tab. Stock value is quantity ×
+            average cost, and document value is the sum of grand totals (taxable = subtotal + freight + loading −
+            discount), both indicative working figures rather than a filed return.
+          </p>
+        </div>
+      )}
+
+      {tab === 'trail' && (
         <div className="space-y-4">
-          {/* Search + filters */}
           <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
             <div className="flex flex-wrap items-end gap-3">
               <label className="min-w-[220px] flex-1">

@@ -5,6 +5,8 @@ import {
   buildAuditEvents,
   checkIntegrity,
   issueKeysForAudit,
+  tenantRollup,
+  tenantRollupTotals,
   voucherKey,
   type AuditEvent,
   type DocumentStatusEventRow,
@@ -16,6 +18,7 @@ import {
   type OrderStatusEventRow,
   type StockItemLite,
   type StockMovementLite,
+  type TenantRollup,
 } from '@/lib/auditMath';
 
 /**
@@ -64,6 +67,10 @@ export interface StaffAuditSnapshot {
   totals: ReturnType<typeof auditTotals>;
   /** Audit keys that an integrity fault points at (for the "only issues" view). */
   issueKeys: string[];
+  /** One row per tenant (M4-A) — the roll-up view over the rows above. */
+  tenants: TenantRollup[];
+  /** Desk-level totals across `tenants`. */
+  tenantTotals: ReturnType<typeof tenantRollupTotals>;
   /** Tenants seen in the trail, for the filter picker. */
   merchants: { id: string; name: string }[];
   counts: {
@@ -232,6 +239,20 @@ export async function getStaffAuditSnapshot(): Promise<StaffAuditSnapshot | null
     checkItemQuantity: !movementRes.truncated,
   });
 
+  // M4-A: the same rows, folded per tenant. It takes the *same* partial-voucher
+  // set and window flag as `integrity`, so the roll-up's findings can never
+  // disagree with the flat report — one definition of "in balance", two views.
+  const tenants = tenantRollup({
+    ledger,
+    stockItems,
+    stockMovements,
+    documents,
+    documentStatusEvents,
+    merchants,
+    partialVouchers,
+    checkItemQuantity: !movementRes.truncated,
+  });
+
   const events = buildAuditEvents({
     ledger,
     stockMovements,
@@ -273,6 +294,8 @@ export async function getStaffAuditSnapshot(): Promise<StaffAuditSnapshot | null
     integrity,
     totals: auditTotals(events),
     issueKeys: [...issueKeysForAudit(integrity, stockMovements)],
+    tenants,
+    tenantTotals: tenantRollupTotals(tenants),
     merchants: [...merchantOptions.entries()]
       .map(([id, name]) => ({ id, name }))
       .sort((a, b) => a.name.localeCompare(b.name)),

@@ -57,6 +57,8 @@ export interface StockItemLite {
   description?: string | null;
   uom?: string | null;
   quantity?: number | string | null;
+  avg_cost_per_unit?: number | string | null;
+  reorder_level?: number | string | null;
   merchant_id?: string | null;
 }
 
@@ -112,6 +114,10 @@ export interface ErpDocumentLite {
   doc_type: string;
   doc_number: string;
   party_name?: string | null;
+  subtotal_inr?: number | string | null;
+  freight_inr?: number | string | null;
+  loading_inr?: number | string | null;
+  discount_inr?: number | string | null;
   grand_total_inr?: number | string | null;
   status?: string | null;
   created_at: string;
@@ -824,6 +830,226 @@ export function issueKeysForAudit(
   }
 
   return keys;
+}
+
+/* ---------------------------------------------------------------- roll-up --- */
+
+/**
+ * What the desk needs to know about one tenant **without** opening its books:
+ * how much paper it has issued, what its stock is worth, how much ledger it has
+ * posted, and — the useful part — whether any of its own trails failed an
+ * integrity check.
+ *
+ * `findings` are the tenant's **own** faults only. A fault in tenant B never
+ * appears under tenant A, which is the whole point of a cross-tenant roll-up:
+ * the operator can triage by looking at one table instead of reading the flat
+ * trail. Read-only by construction — every number here is derived from rows the
+ * caller already read, and nothing is written anywhere.
+ */
+export interface TenantRollup {
+  merchantId: string;
+  merchantName: string | null;
+  documents: {
+    count: number;
+    /** Indicative taxable value: subtotal + freight + loading − discount. */
+    taxableInr: number;
+    /** Sum of grand_total_inr. */
+    totalInr: number;
+    byType: Record<string, number>;
+  };
+  stock: {
+    items: number;
+    /** quantity × avg_cost_per_unit, summed. */
+    valueInr: number;
+    /** Units on hand across all items. */
+    onHand: number;
+    movements: number;
+  };
+  ledger: {
+    entries: number;
+    vouchers: number;
+    debitInr: number;
+    creditInr: number;
+    imbalanceInr: number;
+  };
+  events: {
+    documentStatus: number;
+  };
+  findings: {
+    ledger: LedgerIssue[];
+    stock: StockIssue[];
+    total: number;
+  };
+  /** Newest timestamp across everything attributed to this tenant. */
+  lastActivityAt: string | null;
+  flagged: boolean;
+}
+
+const taxableOf = (d: {
+  subtotal_inr?: number | string | null;
+  freight_inr?: number | string | null;
+  loading_inr?: number | string | null;
+  discount_inr?: number | string | null;
+}) => round2(num(d.subtotal_inr) + num(d.freight_inr) + num(d.loading_inr) - num(d.discount_inr));
+
+/**
+ * Fold everything in view into one row per tenant.
+ *
+ * Tenants with no activity are **included** (when the caller passes the tenant
+ * list) with zeros — a roll-up that hides the quiet accounts cannot answer
+ * "which tenants exist?", which is the first question an operator asks.
+ */
+export function tenantRollup(
+  input: {
+    ledger: LedgerEntryRow[];
+    stockItems: StockItemLite[];
+    stockMovements: StockMovementLite[];
+    documents?: ErpDocumentLite[];
+    documentStatusEvents?: DocumentStatusEventRow[];
+    merchants?: MerchantLite[];
+    partialVouchers?: Set<string>;
+    checkItemQuantity?: boolean;
+  }
+): TenantRollup[] {
+  const ids = new Set<string>();
+
+  // Seed from the tenant list so quiet tenants appear, then widen with whatever
+  // the trails actually reference (a tenant the directory did not return must
+  // still be visible, or its trail would look unattributed).
+  for (const m of input.merchants ?? []) ids.add(m.id);
+  for (const r of input.ledger) ids.add(r.merchant_id);
+  for (const i of input.stockItems) if (i.merchant_id) ids.add(i.merchant_id);
+  for (const m of input.stockMovements) ids.add(m.merchant_id);
+  for (const d of input.documents ?? []) ids.add(d.merchant_id);
+  for (const e of input.documentStatusEvents ?? []) ids.add(e.merchant_id);
+
+  const nameOf = new Map((input.merchants ?? []).map((m) => [m.id, m.legal_name ?? null] as const));
+
+  const rollups: TenantRollup[] = [];
+
+  for (const merchantId of ids) {
+    const ledger = input.ledger.filter((r) => r.merchant_id === merchantId);
+    const stockItems = input.stockItems.filter((i) => i.merchant_id === merchantId);
+    const stockMovements = input.stockMovements.filter((m) => m.merchant_id === merchantId);
+    const documents = (input.documents ?? []).filter((d) => d.merchant_id === merchantId);
+    const documentStatusEvents = (input.documentStatusEvents ?? []).filter((e) => e.merchant_id === merchantId);
+
+    const vouchers = ledgerVouchers(ledger, input.partialVouchers);
+    const ledgerFindings = ledgerIssues(ledger, input.partialVouchers);
+    const stockFindings = stockMovementIssues(stockItems, stockMovements, {
+      checkItemQuantity: input.checkItemQuantity !== false,
+    });
+
+    const byType: Record<string, number> = {};
+    for (const d of documents) byType[d.doc_type] = (byType[d.doc_type] ?? 0) + 1;
+
+    const allTimes = [
+      ...ledger.map((r) => r.created_at),
+      ...stockMovements.map((m) => m.created_at),
+      ...documents.map((d) => d.created_at),
+      ...documentStatusEvents.map((e) => e.created_at),
+    ].filter(Boolean);
+
+    const debitInr = round2(ledger.reduce((s, r) => s + num(r.debit_inr), 0));
+    const creditInr = round2(ledger.reduce((s, r) => s + num(r.credit_inr), 0));
+    const totalFindings = ledgerFindings.length + stockFindings.length;
+
+    rollups.push({
+      merchantId,
+      merchantName: nameOf.get(merchantId) ?? null,
+      documents: {
+        count: documents.length,
+        taxableInr: round2(documents.reduce((s, d) => s + taxableOf(d), 0)),
+        totalInr: round2(documents.reduce((s, d) => s + num(d.grand_total_inr), 0)),
+        byType,
+      },
+      stock: {
+        items: stockItems.length,
+        valueInr: round2(stockItems.reduce((s, i) => s + num(i.quantity) * num(i.avg_cost_per_unit), 0)),
+        onHand: round2(stockItems.reduce((s, i) => s + num(i.quantity), 0)),
+        movements: stockMovements.length,
+      },
+      ledger: {
+        entries: ledger.length,
+        vouchers: vouchers.length,
+        debitInr,
+        creditInr,
+        imbalanceInr: round2(debitInr - creditInr),
+      },
+      events: { documentStatus: documentStatusEvents.length },
+      findings: { ledger: ledgerFindings, stock: stockFindings, total: totalFindings },
+      lastActivityAt: allTimes.length > 0 ? allTimes.reduce((a, b) => (a > b ? a : b)) : null,
+      flagged: totalFindings > 0,
+    });
+  }
+
+  // Most material first — the desk reads down from the biggest tenant.
+  return rollups.sort((a, b) => b.documents.totalInr - a.documents.totalInr || a.merchantId.localeCompare(b.merchantId));
+}
+
+/** Desk-level totals across the roll-up, for the summary strip. */
+export function tenantRollupTotals(rollups: TenantRollup[]) {
+  return {
+    tenants: rollups.length,
+    flagged: rollups.filter((r) => r.flagged).length,
+    documents: rollups.reduce((s, r) => s + r.documents.count, 0),
+    documentValueInr: round2(rollups.reduce((s, r) => s + r.documents.totalInr, 0)),
+    taxableInr: round2(rollups.reduce((s, r) => s + r.documents.taxableInr, 0)),
+    stockValueInr: round2(rollups.reduce((s, r) => s + r.stock.valueInr, 0)),
+    ledgerEntries: rollups.reduce((s, r) => s + r.ledger.entries, 0),
+    findings: rollups.reduce((s, r) => s + r.findings.total, 0),
+  };
+}
+
+export const TENANT_ROLLUP_CSV_HEADER = [
+  'tenant_id',
+  'tenant',
+  'documents',
+  'document_types',
+  'taxable_inr',
+  'document_total_inr',
+  'stock_items',
+  'stock_on_hand',
+  'stock_value_inr',
+  'stock_movements',
+  'ledger_entries',
+  'ledger_vouchers',
+  'debit_inr',
+  'credit_inr',
+  'imbalance_inr',
+  'document_status_events',
+  'findings',
+  'flagged',
+  'last_activity',
+];
+
+export function tenantRollupCsv(rollups: TenantRollup[]): string {
+  return buildCsv(
+    TENANT_ROLLUP_CSV_HEADER,
+    rollups.map((r) => [
+      r.merchantId,
+      r.merchantName ?? '',
+      r.documents.count,
+      Object.entries(r.documents.byType)
+        .map(([k, v]) => `${k}:${v}`)
+        .join(' '),
+      r.documents.taxableInr,
+      r.documents.totalInr,
+      r.stock.items,
+      r.stock.onHand,
+      r.stock.valueInr,
+      r.stock.movements,
+      r.ledger.entries,
+      r.ledger.vouchers,
+      r.ledger.debitInr,
+      r.ledger.creditInr,
+      r.ledger.imbalanceInr,
+      r.events.documentStatus,
+      r.findings.total,
+      r.flagged ? 'yes' : 'no',
+      r.lastActivityAt ?? '',
+    ])
+  );
 }
 
 /* -------------------------------------------------------------------- CSV --- */
