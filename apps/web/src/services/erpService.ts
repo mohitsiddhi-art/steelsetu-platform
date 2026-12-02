@@ -1,6 +1,14 @@
 import { createSupabaseServerClient } from '@/lib/supabaseServer';
 import { DOCUMENT_STATUSES, canTransitionDocument } from '@/lib/docStatus';
 import type { DocumentStatus } from '@/lib/docStatus';
+import {
+  buildReports,
+  defaultPeriod,
+  type DeskReports,
+  type ReportCustomerRow,
+  type ReportDocRow,
+  type ReportLedgerRow,
+} from '@/lib/reportMath';
 
 /**
  * Trade-desk ERP data access — Module 3, server-only.
@@ -1959,4 +1967,59 @@ export async function receivePurchaseOrder(
     ok: true,
     data: { received, skipped, outstanding, receiptValueInr, ledgerPosted, ledgerRef, notes },
   };
+}
+
+/* ==========================================================================
+ * Reports — the fetching half.
+ *
+ * All of the maths lives in `lib/reportMath.ts`, which has no client, no React
+ * and no `next/*` import, so it can be exercised with fixtures. This function
+ * only reads the rows (tenant-scoped by RLS, like every other read here) and
+ * hands them over. Nothing in the report path writes.
+ * ========================================================================== */
+
+export type {
+  AgeingRow,
+  CreditLimitRow,
+  Daybook,
+  DaybookRow,
+  DeskReports,
+  GstAdjustmentRow,
+  GstSummary,
+  GstSummaryRow,
+  ReceivableAgeing,
+} from '@/lib/reportMath';
+
+/**
+ * GST summary, daybook, receivable ageing and the credit-limit report.
+ *
+ * The ageing is "as of today" and ignores the period — a balance that is 100
+ * days old is 100 days old whether you are looking at last month or this one.
+ * Everything else respects `from`/`to`.
+ */
+export async function getReports(input?: { from?: string | null; to?: string | null }): Promise<DeskReports> {
+  const period = defaultPeriod(input?.from, input?.to);
+  const asOf = new Date().toISOString().slice(0, 10);
+  const client = await createSupabaseServerClient();
+
+  const [{ data: docRows }, { data: ledgerRows }, { data: customerRows }] = await Promise.all([
+    client
+      .from('erp_documents')
+      .select('*')
+      .gte('doc_date', period.from)
+      .lte('doc_date', period.to)
+      .order('doc_date', { ascending: true }),
+    // The ledger is read whole: the ageing needs the full history, and the
+    // period filter is applied in the pure builders.
+    client.from('ledger_entries').select('*').order('created_at', { ascending: true }),
+    client.from('erp_customers').select('id, name, credit_limit_inr, opening_balance_inr'),
+  ]);
+
+  return buildReports({
+    docs: (docRows ?? []) as ReportDocRow[],
+    ledger: (ledgerRows ?? []) as ReportLedgerRow[],
+    customers: (customerRows ?? []) as ReportCustomerRow[],
+    period,
+    asOf,
+  });
 }

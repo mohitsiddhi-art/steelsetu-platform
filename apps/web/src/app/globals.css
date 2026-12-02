@@ -685,6 +685,59 @@
     padding: 0 !important;
   }
 
+  /* The reports tab prints through its own pair of ids, because the document
+   * modal and the reports tab are mutually exclusive — only one is mounted. */
+  #ss-report-area,
+  #ss-report-area *,
+  #ss-report-area-ancestor,
+  #ss-report-area-ancestor * {
+    visibility: visible;
+  }
+
+  #ss-report-area-ancestor {
+    position: absolute !important;
+    inset: 0 auto auto 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    border: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  #ss-report-area section {
+    border: 0 !important;
+    background: #ffffff !important;
+    padding: 0 0 14px !important;
+    break-inside: avoid;
+  }
+
+  #ss-report-area h3 {
+    color: #000000 !important;
+    font-size: 13px !important;
+  }
+
+  #ss-report-area p,
+  #ss-report-area li,
+  #ss-report-area span {
+    color: #3f3f46 !important;
+  }
+
+  #ss-report-area table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+  }
+
+  #ss-report-area th,
+  #ss-report-area td {
+    border-color: #d4d4d8 !important;
+    color: #000000 !important;
+  }
+
   #ss-print-area table {
     width: 100% !important;
     border-collapse: collapse !important;

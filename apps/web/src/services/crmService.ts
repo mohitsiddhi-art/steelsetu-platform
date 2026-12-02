@@ -12,6 +12,7 @@ import {
   loadDocumentAction,
   loadMerchantAction,
   loadPartyStatementAction,
+  loadReportsAction,
   peekDocumentNumberAction,
   postAdjustmentNoteAction,
   postLedgerAction,
@@ -26,6 +27,7 @@ import {
 } from '@/app/actions/erpActions';
 import type {
   AdjustmentNoteInput,
+  DeskReports,
   DocumentDetail,
   DocumentItemInput,
   DocumentStatus,
@@ -69,6 +71,7 @@ import type {
 
 export type {
   AdjustmentNoteInput,
+  DeskReports,
   DocumentDetail,
   DocumentItemInput,
   DocumentStatus,
@@ -201,6 +204,11 @@ export async function receivePurchaseOrder(
   input: ReceivePurchaseOrderInput
 ): Promise<Result<ReceivePurchaseOrderResult>> {
   return receivePurchaseOrderAction(input);
+}
+
+/** GST summary, daybook, receivable ageing and the credit-limit report. */
+export async function loadReports(input?: { from?: string | null; to?: string | null }): Promise<DeskReports> {
+  return loadReportsAction(input);
 }
 
 export async function addCustomer(input: {

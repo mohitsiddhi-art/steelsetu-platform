@@ -23,6 +23,7 @@ import {
   PartyStatement,
   ReceivePurchaseOrderInput,
   ReceivePurchaseOrderResult,
+  DeskReports,
   Result,
   InviteStatus,
   bootstrapMerchant,
@@ -32,6 +33,7 @@ import {
   createVendor,
   getDocument,
   getPartyStatement,
+  getReports,
   getSnapshot,
   inviteMember,
   issueDocument,
@@ -240,4 +242,14 @@ export async function receivePurchaseOrderAction(
   input: ReceivePurchaseOrderInput
 ): Promise<Result<ReceivePurchaseOrderResult>> {
   return receivePurchaseOrder(input);
+}
+
+/* ---- reports ------------------------------------------------------------ */
+
+/** GST summary, daybook, receivable ageing and the credit-limit report. */
+export async function loadReportsAction(input?: {
+  from?: string | null;
+  to?: string | null;
+}): Promise<DeskReports> {
+  return getReports(input);
 }

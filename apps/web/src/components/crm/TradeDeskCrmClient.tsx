@@ -4,10 +4,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BadgeIndianRupee,
+  BarChart3,
   BookOpen,
   Building2,
   CheckCircle2,
   ClipboardList,
+  Download,
   FileText,
   Loader2,
   Package,
@@ -35,6 +37,7 @@ import {
   loadDocument,
   loadMembers,
   loadPartyStatement,
+  loadReports,
   peekDocumentNumber,
   postAdjustmentNote,
   postPayment,
@@ -45,6 +48,7 @@ import {
   updateDocumentStatus,
   updateMemberRole,
   updateMerchantSettings,
+  type DeskReports,
   type DocumentDetail,
   type DocumentType,
   type ErpCustomer,
@@ -77,13 +81,14 @@ const ROLES = ['owner', 'accountant', 'staff', 'viewer'] as const;
  * voucher) are posted by `issueDocument` in that order.
  */
 
-type TabKey = 'pipeline' | 'khata' | 'documents' | 'stock' | 'settings';
+type TabKey = 'pipeline' | 'khata' | 'documents' | 'stock' | 'reports' | 'settings';
 
 const TABS: { key: TabKey; label: string; icon: typeof BookOpen }[] = [
   { key: 'pipeline', label: 'Pipeline', icon: ShoppingCart },
   { key: 'khata', label: 'Khata (udhaar)', icon: BookOpen },
   { key: 'documents', label: 'Documents', icon: ClipboardList },
   { key: 'stock', label: 'Stock', icon: Package },
+  { key: 'reports', label: 'Reports', icon: BarChart3 },
   { key: 'settings', label: 'Settings', icon: Settings2 },
 ];
 
@@ -351,6 +356,8 @@ export default function TradeDeskCrmClient({ initialRfqs }: { initialRfqs: unkno
           }
         />
       )}
+
+      {tab === 'reports' && <ReportsTab />}
 
       {tab === 'settings' && (
         <SettingsTab
@@ -741,10 +748,35 @@ function KhataTab({
 
           {statement && !statementBusy && (
             <div className="mt-3 text-xs">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-slate-300">{statement.partyName ?? 'Party'}</span>
-                <span className="font-mono text-slate-400">
-                  Closing {inr(statement.closingBalanceInr)}
+                <span className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadCsv(
+                        `steelsetu-statement-${(statement.partyName ?? 'party').replace(/[^A-Za-z0-9]+/g, '-')}.csv`,
+                        [
+                          ['Date', 'Voucher', 'Ref', 'Narration', 'Debit', 'Credit', 'Balance'],
+                          ['', '', '', 'Opening', '', '', statement.openingBalanceInr],
+                          ...statement.rows.map((r) => [
+                            r.entryDate,
+                            r.voucherType,
+                            r.voucherRef,
+                            r.narration,
+                            r.debitInr,
+                            r.creditInr,
+                            r.balanceInr,
+                          ]),
+                          ['', '', '', 'Closing', '', '', statement.closingBalanceInr],
+                        ]
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 px-2.5 py-1.5 text-[11px] font-medium text-slate-300 hover:bg-slate-800"
+                  >
+                    <Download size={12} /> CSV
+                  </button>
+                  <span className="font-mono text-slate-400">Closing {inr(statement.closingBalanceInr)}</span>
                 </span>
               </div>
               <p className="mt-1 text-[10px] text-slate-500">
@@ -2344,5 +2376,421 @@ function CreditLimitWarning({ party }: { party: ErpCustomer | undefined }) {
         not a block — the document can still be issued.
       </span>
     </p>
+  );
+}
+
+/* ------------------------------------------------------------------- reports */
+
+const csvCell = (v: unknown) => {
+  const s = v === null || v === undefined ? '' : String(v);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+/** Download rows as CSV. A BOM keeps Excel from mangling the rupee sign. */
+function downloadCsv(name: string, rows: (string | number | null | undefined)[][]) {
+  const csv = rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+const CREDIT_NOTE = 'CREDIT_NOTE';
+
+function ReportSection({
+  id,
+  title,
+  blurb,
+  onCsv,
+  children,
+}: {
+  id: string;
+  title: string;
+  blurb: string;
+  onCsv: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4" id={id}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-semibold text-white">{title}</h3>
+          <p className="mt-0.5 max-w-2xl text-[11px] text-slate-400">{blurb}</p>
+        </div>
+        <button
+          type="button"
+          onClick={onCsv}
+          className="ss-no-print inline-flex items-center gap-1.5 rounded-xl border border-slate-700 px-2.5 py-1.5 text-[11px] font-medium text-slate-300 hover:bg-slate-800"
+        >
+          <Download size={12} /> CSV
+        </button>
+      </div>
+      <div className="mt-3">{children}</div>
+    </section>
+  );
+}
+
+function ReportsTab() {
+  const [from, setFrom] = useState(() => `${new Date().toISOString().slice(0, 7)}-01`);
+  const [to, setTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [reports, setReports] = useState<DeskReports | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async (f: string, t: string) => {
+    setLoading(true);
+    setError(null);
+    try {
+      setReports(await loadReports({ from: f, to: t }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Reports could not be loaded.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  // Native date inputs emit one change per complete date, so re-reading on every
+  // change is a real edit, not a keystroke.
+  useEffect(() => {
+    void load(from, to);
+  }, [load, from, to]);
+
+  const th = 'px-2 py-1.5 text-left text-[10px] font-semibold uppercase tracking-wide text-slate-500';
+  const td = 'px-2 py-1.5 text-[11px] text-slate-300';
+  const numCell = 'px-2 py-1.5 text-right font-mono text-[11px] text-slate-300';
+
+  const gst = reports?.gst;
+  const gstRows = [...(gst?.output ?? []), ...(gst?.input ?? [])];
+  const gstCsv: (string | number)[][] = [
+    ['Doc type', 'Count', 'Taxable', 'CGST', 'SGST', 'IGST', 'Total'],
+    ...(gst?.output ?? []).map((r) => ['OUTPUT ' + r.docType, r.count, r.taxableInr, r.cgstInr, r.sgstInr, r.igstInr, r.totalInr]),
+    ...(gst?.input ?? []).map((r) => ['INPUT ' + r.docType, r.count, r.taxableInr, r.cgstInr, r.sgstInr, r.igstInr, r.totalInr]),
+    ...(gst?.adjustments ?? []).map((a) => [a.voucherType, a.count, a.taxableInr, 0, 0, 0, a.valueInr]),
+  ];
+
+  const daybook = reports?.daybook;
+  const daybookCsv: (string | number | null)[][] = [
+    ['Date', 'Voucher', 'Ref', 'Account', 'Party', 'Narration', 'Debit', 'Credit', 'Running'],
+    ...(daybook?.rows ?? []).map((r) => [
+      r.entryDate,
+      r.voucherType,
+      r.voucherRef,
+      r.accountType,
+      r.partyName,
+      r.narration,
+      r.debitInr,
+      r.creditInr,
+      r.runningInr,
+    ]),
+  ];
+
+  const ageing = reports?.ageing;
+  const ageingCsv: (string | number)[][] = [
+    ['Party', ...(ageing?.bucketLabels ?? []), 'Total'],
+    ...(ageing?.rows ?? []).map((r) => [r.partyName, ...r.buckets, r.totalInr]),
+    ['TOTAL', ...(ageing?.totals ?? []), ageing?.grandTotalInr ?? 0],
+  ];
+
+  const creditCsv: (string | number)[][] = [
+    ['Party', 'Limit', 'Outstanding', 'Excess'],
+    ...(reports?.creditLimits ?? []).map((r) => [r.partyName, r.limitInr, r.outstandingInr, r.excessInr]),
+  ];
+
+  return (
+    <div id="ss-report-area-ancestor" className="relative space-y-3">
+      <div className="ss-no-print flex flex-wrap items-end gap-3 rounded-2xl border border-slate-800 bg-slate-900/50 p-4">
+        <div>
+          <label className="block text-[11px] font-medium text-slate-400">From</label>
+          <input
+            type="date"
+            value={from}
+            onChange={(e) => e.target.value && setFrom(e.target.value)}
+            className="mt-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white outline-none focus:border-blue-500"
+          />
+        </div>
+        <div>
+          <label className="block text-[11px] font-medium text-slate-400">To</label>
+          <input
+            type="date"
+            value={to}
+            onChange={(e) => e.target.value && setTo(e.target.value)}
+            className="mt-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white outline-none focus:border-blue-500"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() => void load(from, to)}
+          disabled={loading}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 px-3 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+        >
+          <RefreshCw size={12} className={loading ? 'animate-spin' : ''} /> Refresh
+        </button>
+        <button
+          type="button"
+          onClick={() => window.print()}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 px-3 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800"
+        >
+          <Printer size={12} /> Print
+        </button>
+        <p className="text-[11px] text-slate-500">
+          Daybook and GST respect the period. Ageing is always as of today.
+        </p>
+      </div>
+
+      {error && (
+        <div className="flex items-start gap-2 rounded-xl border border-red-800 bg-red-950/60 px-3 py-2.5 text-xs text-red-300">
+          <AlertTriangle size={14} className="mt-0.5 shrink-0" /> <span>{error}</span>
+        </div>
+      )}
+
+      {loading && !reports && (
+        <p className="flex items-center gap-2 px-1 text-xs text-slate-400">
+          <Loader2 size={13} className="animate-spin" /> Building your reports…
+        </p>
+      )}
+
+      {reports && (
+        <div id="ss-report-area" className="space-y-3">
+          <ReportSection
+            id="ss-report-gst"
+            title="GST working summary"
+            blurb="Output tax on tax invoices and challans, input tax on purchase orders, and note adjustments — for the selected period. An indicative working summary, not a GSTR return."
+            onCsv={() => downloadCsv(`steelsetu-gst-${gst?.from}-to-${gst?.to}.csv`, gstCsv)}
+          >
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[560px] border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-800">
+                    <th className={th}>Doc type</th>
+                    <th className={th}>Count</th>
+                    <th className={`${th} text-right`}>Taxable</th>
+                    <th className={`${th} text-right`}>CGST</th>
+                    <th className={`${th} text-right`}>SGST</th>
+                    <th className={`${th} text-right`}>IGST</th>
+                    <th className={`${th} text-right`}>Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {gstRows.length === 0 && (
+                    <tr>
+                      <td className={td} colSpan={7}>
+                        No documents in this period.
+                      </td>
+                    </tr>
+                  )}
+                  {gst?.output.map((r) => (
+                    <tr key={`out-${r.docType}`} className="border-b border-slate-800/60">
+                      <td className={td}>Output · {r.docType}</td>
+                      <td className={numCell}>{r.count}</td>
+                      <td className={numCell}>{inr(r.taxableInr)}</td>
+                      <td className={numCell}>{inr(r.cgstInr)}</td>
+                      <td className={numCell}>{inr(r.sgstInr)}</td>
+                      <td className={numCell}>{inr(r.igstInr)}</td>
+                      <td className={numCell}>{inr(r.totalInr)}</td>
+                    </tr>
+                  ))}
+                  {gst?.input.map((r) => (
+                    <tr key={`in-${r.docType}`} className="border-b border-slate-800/60">
+                      <td className={td}>Input · {r.docType}</td>
+                      <td className={numCell}>{r.count}</td>
+                      <td className={numCell}>{inr(r.taxableInr)}</td>
+                      <td className={numCell}>{inr(r.cgstInr)}</td>
+                      <td className={numCell}>{inr(r.sgstInr)}</td>
+                      <td className={numCell}>{inr(r.igstInr)}</td>
+                      <td className={numCell}>{inr(r.totalInr)}</td>
+                    </tr>
+                  ))}
+                  <tr className="border-b border-slate-800/60">
+                    <td className={`${td} font-semibold text-slate-200`}>Output total</td>
+                    <td className={numCell} />
+                    <td className={`${numCell} font-semibold text-slate-200`}>{inr(gst?.totalTaxableInr ?? 0)}</td>
+                    <td className={`${numCell} font-semibold text-slate-200`}>{inr(gst?.totalCgstInr ?? 0)}</td>
+                    <td className={`${numCell} font-semibold text-slate-200`}>{inr(gst?.totalSgstInr ?? 0)}</td>
+                    <td className={`${numCell} font-semibold text-slate-200`}>{inr(gst?.totalIgstInr ?? 0)}</td>
+                    <td className={numCell} />
+                  </tr>
+                  {gst?.adjustments.map((a) => (
+                    <tr key={a.voucherType} className="border-b border-slate-800/60">
+                      <td className={td}>
+                        {a.voucherType === CREDIT_NOTE ? 'Less: credit notes' : 'Add: debit notes'} ({a.count})
+                      </td>
+                      <td className={numCell} />
+                      <td className={numCell}>{inr(a.taxableInr)}</td>
+                      <td className={numCell} colSpan={3}>
+                        tax {inr(a.taxInr)}
+                      </td>
+                      <td className={numCell}>{inr(a.valueInr)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <ul className="mt-2 space-y-0.5 text-[10px] text-slate-500">
+              {gst?.notes.map((n) => (
+                <li key={n}>· {n}</li>
+              ))}
+            </ul>
+          </ReportSection>
+
+          <ReportSection
+            id="ss-report-daybook"
+            title="Daybook"
+            blurb="Every voucher posted in the period, in entry order, with a running net (debit − credit). Both sides of each voucher appear, so the period always balances."
+            onCsv={() => downloadCsv(`steelsetu-daybook-${daybook?.from}-to-${daybook?.to}.csv`, daybookCsv)}
+          >
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[720px] border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-800">
+                    <th className={th}>Date</th>
+                    <th className={th}>Voucher</th>
+                    <th className={th}>Ref</th>
+                    <th className={th}>Account</th>
+                    <th className={th}>Party</th>
+                    <th className={th}>Narration</th>
+                    <th className={`${th} text-right`}>Debit</th>
+                    <th className={`${th} text-right`}>Credit</th>
+                    <th className={`${th} text-right`}>Running</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(daybook?.rows ?? []).length === 0 && (
+                    <tr>
+                      <td className={td} colSpan={9}>
+                        No vouchers in this period.
+                      </td>
+                    </tr>
+                  )}
+                  {(daybook?.rows ?? []).map((r) => (
+                    <tr key={r.id} className="border-b border-slate-800/60">
+                      <td className={`${td} whitespace-nowrap`}>{r.entryDate}</td>
+                      <td className={td}>{r.voucherType}</td>
+                      <td className={`${td} font-mono text-[10px]`}>{r.voucherRef ?? '—'}</td>
+                      <td className={td}>{r.accountType}</td>
+                      <td className={td}>{r.partyName ?? '—'}</td>
+                      <td className={`${td} text-slate-400`}>{r.narration ?? '—'}</td>
+                      <td className={numCell}>{r.debitInr ? inr(r.debitInr) : '—'}</td>
+                      <td className={numCell}>{r.creditInr ? inr(r.creditInr) : '—'}</td>
+                      <td className={numCell}>{inr(r.runningInr)}</td>
+                    </tr>
+                  ))}
+                  <tr>
+                    <td className={`${td} font-semibold text-slate-200`} colSpan={6}>
+                      Totals ({(daybook?.rows ?? []).length} rows)
+                    </td>
+                    <td className={`${numCell} font-semibold text-slate-200`}>{inr(daybook?.totalDebitInr ?? 0)}</td>
+                    <td className={`${numCell} font-semibold text-slate-200`}>{inr(daybook?.totalCreditInr ?? 0)}</td>
+                    <td className={numCell} />
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </ReportSection>
+
+          <ReportSection
+            id="ss-report-ageing"
+            title="Receivable ageing (as of today)"
+            blurb="Outstanding customer balances bucketed by age. Receipts are settled against the oldest invoice first (FIFO by posting order)."
+            onCsv={() => downloadCsv(`steelsetu-ageing-${ageing?.asOf}.csv`, ageingCsv)}
+          >
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[620px] border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-800">
+                    <th className={th}>Party</th>
+                    {(ageing?.bucketLabels ?? []).map((b) => (
+                      <th key={b} className={`${th} text-right`}>
+                        {b}
+                      </th>
+                    ))}
+                    <th className={`${th} text-right`}>Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(ageing?.rows ?? []).length === 0 && (
+                    <tr>
+                      <td className={td} colSpan={6}>
+                        Nothing outstanding — every invoice is settled.
+                      </td>
+                    </tr>
+                  )}
+                  {(ageing?.rows ?? []).map((r) => (
+                    <tr key={r.partyId} className="border-b border-slate-800/60">
+                      <td className={td}>{r.partyName}</td>
+                      {r.buckets.map((b, i) => (
+                        <td key={i} className={`${numCell} ${i === r.buckets.length - 1 && b > 0 ? 'text-amber-300' : ''}`}>
+                          {b ? inr(b) : '—'}
+                        </td>
+                      ))}
+                      <td className={`${numCell} font-semibold text-slate-200`}>{inr(r.totalInr)}</td>
+                    </tr>
+                  ))}
+                  <tr>
+                    <td className={`${td} font-semibold text-slate-200`}>Total</td>
+                    {(ageing?.totals ?? []).map((t, i) => (
+                      <td key={i} className={`${numCell} font-semibold text-slate-200`}>
+                        {inr(t)}
+                      </td>
+                    ))}
+                    <td className={`${numCell} font-semibold text-slate-200`}>{inr(ageing?.grandTotalInr ?? 0)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-2 text-[10px] text-slate-500">
+              {(ageing?.advancesInr ?? 0) > 0 && (
+                <>
+                  Advances held (excluded): {inr(ageing?.advancesInr ?? 0)}.{' '}
+                </>
+              )}
+              {(ageing?.notes ?? []).map((n) => (
+                <span key={n}>· {n} </span>
+              ))}
+            </p>
+          </ReportSection>
+
+          <ReportSection
+            id="ss-report-credit"
+            title="Credit-limit report"
+            blurb="Parties carrying a credit limit who are currently over it — the same party and balance the issue wizard warns about."
+            onCsv={() => downloadCsv(`steelsetu-credit-limits-${ageing?.asOf}.csv`, creditCsv)}
+          >
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[520px] border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-800">
+                    <th className={th}>Party</th>
+                    <th className={`${th} text-right`}>Limit</th>
+                    <th className={`${th} text-right`}>Outstanding</th>
+                    <th className={`${th} text-right`}>Excess</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(reports.creditLimits ?? []).length === 0 && (
+                    <tr>
+                      <td className={td} colSpan={4}>
+                        Every party with a limit is inside it.
+                      </td>
+                    </tr>
+                  )}
+                  {reports.creditLimits.map((r) => (
+                    <tr key={r.partyId} className="border-b border-slate-800/60">
+                      <td className={td}>{r.partyName}</td>
+                      <td className={numCell}>{inr(r.limitInr)}</td>
+                      <td className={numCell}>{inr(r.outstandingInr)}</td>
+                      <td className={`${numCell} text-red-300`}>{inr(r.excessInr)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </ReportSection>
+        </div>
+      )}
+    </div>
   );
 }
