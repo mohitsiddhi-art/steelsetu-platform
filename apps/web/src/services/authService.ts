@@ -56,3 +56,19 @@ export async function getStaffIdentity(): Promise<StaffIdentity | null> {
 export async function isStaff(): Promise<boolean> {
   return (await getStaffIdentity()) !== null;
 }
+
+/**
+ * True when the request carries a valid Supabase session, of any kind
+ * (buyer, seller or staff).
+ *
+ * Reads the *verified* claims only, so it has no side effects — unlike
+ * `getCurrentProfile()`, which will seed a profile row when one is missing.
+ * Used by the `/trade-desk` guard, which must not write on a read.
+ */
+export async function isSignedIn(): Promise<boolean> {
+  const supabase = await createSupabaseServerClient();
+
+  const { data, error } = await supabase.auth.getClaims();
+
+  return !error && Boolean(data?.claims);
+}

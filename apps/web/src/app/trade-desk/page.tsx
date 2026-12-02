@@ -3,8 +3,9 @@ import TradeDeskCrmClient from '@/components/crm/TradeDeskCrmClient';
 import QuoteBuilder from '@/components/crm/QuoteBuilder';
 import OrderControl from '@/components/crm/OrderControl';
 import { connection } from 'next/server';
+import { redirect } from 'next/navigation';
 import { getAllRfqs } from '@/services/rfqService';
-import { getStaffIdentity } from '@/services/authService';
+import { getStaffIdentity, isSignedIn } from '@/services/authService';
 import { getSuppliers } from '@/services/platformService';
 import { getStaffOrders } from '@/services/orderService';
 
@@ -15,6 +16,16 @@ export default async function TradeDeskPage() {
   await connection();
 
   const staff = await getStaffIdentity();
+
+  // Duplicated guard — the proxy already checks this, and this copy fails
+  // closed if the matcher is ever edited or bypassed. Two audiences:
+  //   * staff — the inquiry ledger, quote builder and order control;
+  //   * any signed-in merchant — their own tenant's ERP (the first visit
+  //     bootstraps it). The database, not this page, decides what they see:
+  //     `is_merchant_member()` scopes every ERP table to their own merchant.
+  if (!staff && !(await isSignedIn())) {
+    redirect('/user-login?next=/trade-desk');
+  }
 
   let initialRfqs: any[] = [];
   try {
@@ -44,11 +55,12 @@ export default async function TradeDeskPage() {
           </>
         ) : (
           <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-6">
-            <h2 className="text-sm font-bold text-white">Quote Builder — staff only</h2>
+            <h2 className="text-sm font-bold text-white">RFQ quote builder — staff only</h2>
             <p className="mt-1 text-xs text-slate-400">
-              Issuing a quotation requires a staff session. Sign in with a staff account
-              (<span className="font-mono">app_metadata.staff = true</span>) to build and send private quote links. The
-              database refuses the write for anyone else.
+              Building and sending private quote links requires a staff session
+              (<span className="font-mono">app_metadata.staff = true</span>), and the database refuses the write for
+              anyone else. Your own merchant ERP — pipeline, khata, documents, stock and settings — is below and is
+              scoped to your account alone.
             </p>
           </div>
         )}

@@ -23,9 +23,13 @@ const ADMIN_LOGIN_PATH = '/admin/login';
  * allowed inside it.
  *
  * The guard covers two things:
- *   - `/trade-desk` — the inquiry ledger, which exposes buyer names,
- *     company names and GSTINs.
- *   - `GET /api/rfq` — the JSON feed of the same rows.
+ *   - `/trade-desk` — **staff or any signed-in merchant**. A merchant is not
+ *     staff: this is their own ERP, and the first visit bootstraps their tenant
+ *     (the `merchants` + `merchant_members` INSERT policies permit exactly
+ *     that). What they can see is decided by RLS, never by this file.
+ *   - `GET /api/rfq` — the JSON feed of buyer inquiries. Still **staff only**:
+ *     a merchant has no business reading every buyer's inquiry, and the
+ *     `rfq_inquiries` SELECT policy requires `app_metadata.staff`.
  *
  * `POST /api/rfq` is deliberately NOT guarded: that is the public path
  * anonymous buyers use to submit an inquiry, and the RLS policy for it
@@ -36,9 +40,6 @@ const ADMIN_LOGIN_PATH = '/admin/login';
  * otherwise be enough to expose buyer data, and the page/handler checks fail
  * closed if this guard is ever bypassed.
  */
-
-/** Where an unauthenticated staff visitor is sent. */
-const LOGIN_PATH = '/login';
 
 /** Where an unauthenticated portal visitor is sent. */
 const PORTAL_LOGIN_PATH = '/user-login';
@@ -217,38 +218,48 @@ export async function proxy(request: NextRequest) {
     session = { signedIn: false, staff: false };
   }
 
-  // --- The portal: any signed-in user gets in --------------------------------
+  /** Send an anonymous visitor to the portal login, remembering the target. */
+  const toPortalLogin = () => {
+    const url = request.nextUrl.clone();
+    url.pathname = PORTAL_LOGIN_PATH;
+    url.search = '';
+    url.searchParams.set('next', `${pathname}${search}`);
+    return applyPendingCookies(NextResponse.redirect(url), pending);
+  };
+
+  // --- The portal dashboard: any signed-in user -----------------------------
   if (isDashboard) {
-    if (session.signedIn) {
-      return applyPendingCookies(NextResponse.next(), pending);
-    }
-
-    const portalLoginUrl = request.nextUrl.clone();
-    portalLoginUrl.pathname = PORTAL_LOGIN_PATH;
-    portalLoginUrl.search = '';
-    // Remember where they were headed so sign-in can bounce them back.
-    portalLoginUrl.searchParams.set('next', `${pathname}${search}`);
-
-    return applyPendingCookies(NextResponse.redirect(portalLoginUrl), pending);
+    return session.signedIn
+      ? applyPendingCookies(NextResponse.next(), pending)
+      : toPortalLogin();
   }
 
-  // --- The trade desk and the inquiry feed: staff only ----------------------
+  // --- The trade desk: staff OR any signed-in merchant ----------------------
+  //
+  // A merchant is not staff: `/trade-desk` is *their* ERP. Any authenticated
+  // Supabase user is allowed here because the first visit bootstraps their own
+  // tenant — `bootstrapMerchant()` inserts into `merchants` and
+  // `merchant_members`, and both INSERT policies are written to permit exactly
+  // that (`owner_user_id = auth.uid()`).
+  //
+  // Access is the only thing this file grants. What they can *see* is decided
+  // by RLS: `is_merchant_member()` scopes every ERP table to their own
+  // merchant, the buyer-inquiry ledger additionally requires
+  // `app_metadata.staff`, and a cross-tenant read or write is rejected by the
+  // database (SQLSTATE 42501) — not merely hidden by the UI.
+  if (isTradeDesk) {
+    return session.signedIn
+      ? applyPendingCookies(NextResponse.next(), pending)
+      : toPortalLogin();
+  }
+
+  // --- The inquiry feed: staff only -----------------------------------------
   if (!session.staff) {
-    if (isRfqApi) {
-      // An API client gets a 401, not a redirect to a login page.
-      return applyPendingCookies(
-        NextResponse.json({ error: 'Authentication required' }, { status: 401 }),
-        pending
-      );
-    }
-
-    const loginUrl = request.nextUrl.clone();
-    loginUrl.pathname = LOGIN_PATH;
-    loginUrl.search = '';
-    // Remember where they were headed so login can bounce them back.
-    loginUrl.searchParams.set('next', `${pathname}${search}`);
-
-    return applyPendingCookies(NextResponse.redirect(loginUrl), pending);
+    // An API client gets a 401, not a redirect to a login page.
+    return applyPendingCookies(
+      NextResponse.json({ error: 'Authentication required' }, { status: 401 }),
+      pending
+    );
   }
 
   return applyPendingCookies(NextResponse.next(), pending);
