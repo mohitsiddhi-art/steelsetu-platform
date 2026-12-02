@@ -1,0 +1,80 @@
+name: CI
+
+# Typecheck and build the monorepo on every push to main and every PR.
+#
+# Secret handling: no secret value is ever committed, echoed or hardcoded. The
+# Next.js build needs the public Supabase configuration at build time, so the
+# values are mapped from repository secrets into the job environment (GitHub
+# masks them in the logs) and a guard step fails early — printing only the
+# *names* of anything missing — when they are not configured.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Typecheck & build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    env:
+      # Public, build-time configuration (values come from repository secrets).
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+      NEXT_PUBLIC_ENABLE_COMMUNITY: ${{ secrets.NEXT_PUBLIC_ENABLE_COMMUNITY }}
+      NEXT_PUBLIC_APP_NAME: ${{ secrets.NEXT_PUBLIC_APP_NAME }}
+      NEXT_PUBLIC_APP_URL: ${{ secrets.NEXT_PUBLIC_APP_URL }}
+      NEXT_PUBLIC_WHATSAPP_NUMBER: ${{ secrets.NEXT_PUBLIC_WHATSAPP_NUMBER }}
+      # Server-only configuration — unused by the build, declared so the build
+      # environment matches production and never falls back to a default.
+      ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+      ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+      STAFF_EMAIL: ${{ secrets.STAFF_EMAIL }}
+      STAFF_PASSWORD: ${{ secrets.STAFF_PASSWORD }}
+      ADMIN_SESSION_SECRET: ${{ secrets.ADMIN_SESSION_SECRET }}
+      # Only the database package (prisma) reads these.
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      DIRECT_URL: ${{ secrets.DIRECT_URL }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Verify required build secrets are configured
+        run: |
+          missing=""
+          for name in NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_ANON_KEY; do
+            if [ -z "${!name}" ]; then missing="$missing ${name}"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing required repository secret(s):${missing}. Add them under Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+          echo "Required build secrets are present."
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Typecheck web (tsc --noEmit)
+        run: npx tsc --noEmit -p apps/web/tsconfig.json
+
+      - name: Typecheck api (tsc --noEmit)
+        run: npx tsc --noEmit -p apps/api/tsconfig.json
+
+      - name: Build monorepo
+        run: npm run build
