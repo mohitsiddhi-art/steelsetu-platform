@@ -1,0 +1,515 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import {
+  AUDIT_SOURCES,
+  SOURCE_LABELS,
+  auditCsvName,
+  auditEventsCsv,
+  filterAuditEvents,
+  integrityCsv,
+  ledgerIssuesCsv,
+  stockIssuesCsv,
+  type AuditEvent,
+  type AuditFilters,
+  type AuditSource,
+} from '@/lib/auditMath';
+import type { StaffAuditSnapshot } from '@/services/auditService';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  FileSpreadsheet,
+  Printer,
+  Scale,
+  Search,
+  ShieldCheck,
+  Waves,
+} from 'lucide-react';
+
+/**
+ * The audit desk's interactive half.
+ *
+ * Everything it shows was read **on the server** by `getStaffAuditSnapshot()`,
+ * which refuses to run without a verified staff session, and by a session-bound
+ * client, so RLS allowed every row that reached this prop. Searching and
+ * filtering therefore happen here, over an already-authorised snapshot — they
+ * cannot widen access, they only narrow the view. The maths is the same pure
+ * `auditMath` the server uses, so a CSV always agrees with what is on screen.
+ */
+
+const ISSUE_KIND_LABEL: Record<string, string> = {
+  unbalanced: 'Voucher does not balance',
+  single_sided_voucher: 'Voucher has one row',
+  one_side_violation: 'Row fills both sides',
+  empty_entry: 'Row moves nothing',
+  balance_mismatch: 'Balance does not follow',
+  sequence_out_of_order: 'Timestamps out of order',
+  type_sign_mismatch: 'Movement type vs sign',
+  item_quantity_mismatch: 'Trail vs item on hand',
+};
+
+function downloadCsv(name: string, csv: string) {
+  // A BOM keeps Excel from mangling the ₹-adjacent text and em dashes.
+  const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+const inr = (n: number | null | undefined) =>
+  n === null || n === undefined ? '—' : `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+
+const when = (iso: string) => {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toISOString().slice(0, 16).replace('T', ' ');
+};
+
+export default function ErpAuditClient({ snapshot }: { snapshot: StaffAuditSnapshot }) {
+  const [tab, setTab] = useState<'integrity' | 'trail'>('integrity');
+  const [q, setQ] = useState('');
+  const [source, setSource] = useState<AuditSource | 'all'>('all');
+  const [merchantId, setMerchantId] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [onlyIssues, setOnlyIssues] = useState(false);
+
+  const filters: AuditFilters = useMemo(
+    () => ({
+      q,
+      source,
+      merchantId: merchantId || undefined,
+      from: from || undefined,
+      to: to || undefined,
+      onlyIssues,
+    }),
+    [q, source, merchantId, from, to, onlyIssues]
+  );
+
+  const issueKeys = useMemo(() => new Set(snapshot.issueKeys), [snapshot.issueKeys]);
+  const filtered = useMemo(
+    () => filterAuditEvents({ events: snapshot.events, issueKeys, filters }),
+    [snapshot.events, issueKeys, filters]
+  );
+
+  const { ledger, stock } = snapshot.integrity;
+  const issueCount = ledger.issues.length + stock.issues.length;
+  const stamp = today();
+
+  const csvName = (prefix: string) => auditCsvName(prefix, filters, stamp);
+
+  return (
+    <div className="space-y-5">
+      {/* How to read this page — deliberately blunt about what it could and
+          could not see. */}
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 text-xs leading-relaxed text-slate-400">
+        <p className="flex flex-wrap items-center gap-2 text-slate-300">
+          <ShieldCheck size={14} className="text-emerald-400" />
+          Signed in as staff <span className="font-mono text-slate-200">{snapshot.staff.email ?? snapshot.staff.id.slice(0, 8)}</span>
+          {snapshot.totals.merchants > 0 && (
+            <span>
+              · <span className="font-mono text-slate-200">{snapshot.totals.merchants}</span> tenant{snapshot.totals.merchants === 1 ? '' : 's'} in view
+              · <span className="font-mono text-slate-200">{snapshot.totals.actors}</span> actor{snapshot.totals.actors === 1 ? '' : 's'}
+            </span>
+          )}
+        </p>
+        <p className="mt-1.5">
+          Read-only by construction: this desk has no write path anywhere, and both the ledger and the stock trail are
+          append-only for everyone (an UPDATE or DELETE is rejected by the database with SQLSTATE{' '}
+          <span className="font-mono">23001</span>). An integrity fault is corrected with a new opposite entry, never an
+          edit.
+        </p>
+        <p className="mt-1.5">
+          Integrity is judged over the newest <span className="font-mono">{snapshot.window}</span> rows of each trail, with
+          a voucher cut by the window re-read in full rather than blamed.
+          {snapshot.truncated.ledger || snapshot.truncated.movements ? (
+            <span className="text-amber-300">
+              {' '}
+              This read hit the window{snapshot.truncated.ledger ? ' on the ledger' : ''}
+              {snapshot.truncated.movements ? ' on stock movements' : ''} — older faults are not in view.
+            </span>
+          ) : (
+            <span className="text-emerald-400"> Both trails were read whole.</span>
+          )}
+        </p>
+        {snapshot.readError && (
+          <p className="mt-1.5 flex items-center gap-2 text-rose-300">
+            <AlertTriangle size={13} /> A read failed. What follows is incomplete — treat an empty panel as “could not
+            look”, not as “nothing to see”.
+          </p>
+        )}
+        {snapshot.erpTrailEmpty && !snapshot.readError && (
+          <p className="mt-1.5 flex items-start gap-2 text-amber-300">
+            <AlertTriangle size={13} className="mt-0.5 shrink-0" />
+            <span>
+              No ERP trail rows came back. With a staff session that means either this platform has no ERP activity yet,
+              or the additive migration <span className="font-mono">021</span> (staff cross-tenant read on{' '}
+              <span className="font-mono">ledger_entries</span>, <span className="font-mono">stock_movements</span>,{' '}
+              <span className="font-mono">erp_document_status_events</span>, <span className="font-mono">erp_documents</span>,{' '}
+              <span className="font-mono">stock_items</span>, <span className="font-mono">merchants</span>) is not applied —
+              those tables are tenant-scoped, so a staff account reads zero rows until it is. PostgREST cannot tell the two
+              apart, so this page does not pretend to. The order trail below works today: it already has staff-read
+              policies.
+            </span>
+          </p>
+        )}
+      </div>
+
+      {/* Tabs */}
+      <div className="flex flex-wrap items-center gap-2">
+        {(
+          [
+            ['integrity', 'Integrity', issueCount],
+            ['trail', 'Audit trail', snapshot.totals.total],
+          ] as const
+        ).map(([key, label, count]) => (
+          <button
+            key={key}
+            onClick={() => setTab(key)}
+            className={`rounded-xl px-4 py-2.5 text-xs font-bold transition-colors ${
+              tab === key ? 'bg-ss-orange text-white' : 'bg-slate-900 text-slate-300 border border-slate-800 hover:text-white'
+            }`}
+          >
+            {label} <span className="font-mono opacity-80">({count})</span>
+          </button>
+        ))}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => downloadCsv(csvName('erp-integrity'), integrityCsv(snapshot.integrity))}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-slate-200 hover:text-white"
+          >
+            <Download size={13} /> Integrity CSV
+          </button>
+          <button
+            onClick={() => downloadCsv(csvName('erp-audit'), auditEventsCsv(filtered))}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-slate-200 hover:text-white"
+          >
+            <FileSpreadsheet size={13} /> Trail CSV ({filtered.length})
+          </button>
+          <button
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-slate-200 hover:text-white"
+          >
+            <Printer size={13} /> Print
+          </button>
+        </div>
+      </div>
+
+      {tab === 'integrity' ? (
+        <div id="ss-audit-area" className="space-y-5">
+          {/* Verdict */}
+          <section
+            className={`rounded-2xl border p-5 ${
+              issueCount === 0 ? 'border-emerald-900/60 bg-emerald-950/20' : 'border-amber-900/60 bg-amber-950/20'
+            }`}
+          >
+            <div className="flex items-start gap-3">
+              {issueCount === 0 ? (
+                <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
+              ) : (
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
+              )}
+              <div>
+                <h2 className="text-sm font-bold text-white">
+                  {issueCount === 0
+                    ? 'Both trails reconcile'
+                    : `${issueCount} integrity ${issueCount === 1 ? 'finding' : 'findings'}`}
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-300">
+                  {ledger.vouchers} voucher{ledger.vouchers === 1 ? '' : 's'} from {ledger.entries} ledger row
+                  {ledger.entries === 1 ? '' : 's'} (Dr {inr(ledger.debitInr)} / Cr {inr(ledger.creditInr)}), and{' '}
+                  {stock.movements} stock movement{stock.movements === 1 ? '' : 's'} across {stock.items} item
+                  {stock.items === 1 ? '' : 's'}.
+                  {ledger.partialVouchers > 0 && (
+                    <span className="text-slate-400">
+                      {' '}
+                      {ledger.partialVouchers} voucher{ledger.partialVouchers === 1 ? '' : 's'} could not be read whole
+                      and {ledger.partialVouchers === 1 ? 'was' : 'were'} deliberately not judged.
+                    </span>
+                  )}
+                  {!stock.itemQuantityChecked && (
+                    <span className="text-slate-400"> The item-vs-trail comparison was skipped because the movement window was cut.</span>
+                  )}
+                </p>
+              </div>
+            </div>
+          </section>
+
+          {/* Ledger */}
+          <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+                <Scale size={15} className="text-ss-orange" /> Ledger — debits must equal credits
+              </h3>
+              <button
+                onClick={() => downloadCsv(csvName('erp-ledger-issues'), ledgerIssuesCsv(ledger.issues))}
+                className="ss-no-print inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] font-bold text-slate-300 hover:text-white"
+              >
+                <Download size={12} /> CSV
+              </button>
+            </div>
+            {ledger.issues.length === 0 ? (
+              <p className="mt-3 text-xs text-emerald-400">
+                Every voucher in view balances, each row carries exactly one side, and none is empty.
+              </p>
+            ) : (
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="text-slate-400">
+                    <tr className="border-b border-slate-800">
+                      <th className="py-2 pr-3 font-semibold">Finding</th>
+                      <th className="py-2 pr-3 font-semibold">Voucher</th>
+                      <th className="py-2 pr-3 font-semibold">Tenant</th>
+                      <th className="py-2 pr-3 text-right font-semibold">Debit</th>
+                      <th className="py-2 pr-3 text-right font-semibold">Credit</th>
+                      <th className="py-2 pr-3 text-right font-semibold">Out by</th>
+                      <th className="py-2 font-semibold">Detail</th>
+                    </tr>
+                  </thead>
+                  <tbody className="text-slate-300">
+                    {ledger.issues.map((i, idx) => (
+                      <tr key={`${i.kind}-${i.voucherRef}-${idx}`} className="border-b border-slate-800/60">
+                        <td className="py-2 pr-3 whitespace-nowrap text-amber-300">{ISSUE_KIND_LABEL[i.kind] ?? i.kind}</td>
+                        <td className="py-2 pr-3 font-mono">{i.voucherType} {i.voucherRef}</td>
+                        <td className="py-2 pr-3 font-mono text-slate-400">{i.merchantId}</td>
+                        <td className="py-2 pr-3 text-right font-mono">{inr(i.debitInr)}</td>
+                        <td className="py-2 pr-3 text-right font-mono">{inr(i.creditInr)}</td>
+                        <td className="py-2 pr-3 text-right font-mono text-amber-300">{inr(i.differenceInr)}</td>
+                        <td className="py-2 text-slate-400">{i.detail}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          {/* Stock */}
+          <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+                <Waves size={15} className="text-ss-orange" /> Stock — every balance must follow the one before it
+              </h3>
+              <button
+                onClick={() => downloadCsv(csvName('erp-stock-issues'), stockIssuesCsv(stock.issues))}
+                className="ss-no-print inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] font-bold text-slate-300 hover:text-white"
+              >
+                <Download size={12} /> CSV
+              </button>
+            </div>
+            {stock.issues.length === 0 ? (
+              <p className="mt-3 text-xs text-emerald-400">
+                Every movement in view follows its predecessor, its type matches its sign, and (where the whole trail was
+                read) each item agrees with its own on-hand quantity.
+              </p>
+            ) : (
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="text-slate-400">
+                    <tr className="border-b border-slate-800">
+                      <th className="py-2 pr-3 font-semibold">Finding</th>
+                      <th className="py-2 pr-3 font-semibold">Item</th>
+                      <th className="py-2 pr-3 font-semibold">Movement</th>
+                      <th className="py-2 pr-3 text-right font-semibold">Expected</th>
+                      <th className="py-2 pr-3 text-right font-semibold">Actual</th>
+                      <th className="py-2 font-semibold">Detail</th>
+                    </tr>
+                  </thead>
+                  <tbody className="text-slate-300">
+                    {stock.issues.map((i, idx) => (
+                      <tr key={`${i.kind}-${i.sku}-${i.movementId ?? idx}`} className="border-b border-slate-800/60">
+                        <td className="py-2 pr-3 whitespace-nowrap text-amber-300">{ISSUE_KIND_LABEL[i.kind] ?? i.kind}</td>
+                        <td className="py-2 pr-3 font-mono">{i.sku}</td>
+                        <td className="py-2 pr-3 font-mono text-slate-400">{i.movementId ?? '—'}</td>
+                        <td className="py-2 pr-3 text-right font-mono">{i.expected}</td>
+                        <td className="py-2 pr-3 text-right font-mono">{i.actual}</td>
+                        <td className="py-2 text-slate-400">{i.detail}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          {/* Counts actually read */}
+          <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+            <h3 className="text-sm font-bold text-white">What was actually read</h3>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {(
+                [
+                  ['Ledger rows', snapshot.counts.ledgerEntries, snapshot.truncated.ledger],
+                  ['Stock movements', snapshot.counts.stockMovements, snapshot.truncated.movements],
+                  ['Document status events', snapshot.counts.documentEvents, snapshot.truncated.documentEvents],
+                  ['Order status events', snapshot.counts.orderEvents, snapshot.truncated.orderEvents],
+                  ['Orders', snapshot.counts.orders, false],
+                  ['Stock items', snapshot.counts.stockItems, false],
+                ] as const
+              ).map(([label, count, cut]) => (
+                <div key={label} className="rounded-xl border border-slate-800 bg-slate-950/40 p-3">
+                  <p className="text-[10px] uppercase tracking-wide text-slate-500">{label}</p>
+                  <p className="mt-1 font-mono text-lg font-bold text-slate-200">
+                    {count}
+                    {cut && <span className="ml-2 text-[10px] font-normal text-amber-400">window cut</span>}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {/* Search + filters */}
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="min-w-[220px] flex-1">
+                <span className="text-[10px] uppercase tracking-wide text-slate-500">Search — every term must match</span>
+                <span className="mt-1 flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3">
+                  <Search size={13} className="text-slate-500" />
+                  <input
+                    value={q}
+                    onChange={(e) => setQ(e.target.value)}
+                    placeholder="doc number, order ref, SKU, voucher, party, actor, amount…"
+                    className="w-full bg-transparent py-2 text-xs text-slate-200 outline-none placeholder:text-slate-600"
+                  />
+                </span>
+              </label>
+              <label>
+                <span className="text-[10px] uppercase tracking-wide text-slate-500">Trail</span>
+                <select
+                  value={source}
+                  onChange={(e) => setSource(e.target.value as AuditSource | 'all')}
+                  className="mt-1 block rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200"
+                >
+                  <option value="all">All four trails</option>
+                  {AUDIT_SOURCES.map((s) => (
+                    <option key={s} value={s}>
+                      {SOURCE_LABELS[s]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span className="text-[10px] uppercase tracking-wide text-slate-500">Tenant</span>
+                <select
+                  value={merchantId}
+                  onChange={(e) => setMerchantId(e.target.value)}
+                  className="mt-1 block max-w-[200px] rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200"
+                >
+                  <option value="">All tenants</option>
+                  {snapshot.merchants.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span className="text-[10px] uppercase tracking-wide text-slate-500">From</span>
+                <input
+                  type="date"
+                  value={from}
+                  onChange={(e) => setFrom(e.target.value)}
+                  className="mt-1 block rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200"
+                />
+              </label>
+              <label>
+                <span className="text-[10px] uppercase tracking-wide text-slate-500">To</span>
+                <input
+                  type="date"
+                  value={to}
+                  onChange={(e) => setTo(e.target.value)}
+                  className="mt-1 block rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200"
+                />
+              </label>
+              <label className="flex items-center gap-2 pb-2 text-xs text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={onlyIssues}
+                  onChange={(e) => setOnlyIssues(e.target.checked)}
+                  className="h-3.5 w-3.5"
+                />
+                Only flagged rows
+              </label>
+              <button
+                onClick={() => {
+                  setQ('');
+                  setSource('all');
+                  setMerchantId('');
+                  setFrom('');
+                  setTo('');
+                  setOnlyIssues(false);
+                }}
+                className="mb-1 rounded-xl border border-slate-700 px-3 py-2 text-xs font-bold text-slate-300 hover:text-white"
+              >
+                Clear
+              </button>
+            </div>
+            <p className="mt-2 text-[11px] text-slate-500">
+              {filtered.length} of {snapshot.totals.total} events in view
+              {onlyIssues && ' — narrowed to the rows an integrity finding points at'}.
+            </p>
+          </div>
+
+          {/* The trail */}
+          <div id="ss-audit-area" className="rounded-2xl border border-slate-800 bg-slate-900/60">
+            {filtered.length === 0 ? (
+              <p className="p-5 text-xs text-slate-400">Nothing matches. Clear a filter, or widen the date range.</p>
+            ) : (
+              <div className="max-h-[60vh] overflow-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="sticky top-0 bg-slate-900 text-slate-400">
+                    <tr className="border-b border-slate-800">
+                      <th className="py-2 pl-4 pr-3 font-semibold">When</th>
+                      <th className="py-2 pr-3 font-semibold">Trail</th>
+                      <th className="py-2 pr-3 font-semibold">Tenant</th>
+                      <th className="py-2 pr-3 font-semibold">Actor</th>
+                      <th className="py-2 pr-3 font-semibold">Entity</th>
+                      <th className="py-2 pr-3 font-semibold">Change</th>
+                      <th className="py-2 pr-3 text-right font-semibold">Amount</th>
+                      <th className="py-2 pr-4 font-semibold">What happened</th>
+                    </tr>
+                  </thead>
+                  <tbody className="text-slate-300">
+                    {filtered.map((e: AuditEvent) => {
+                      const flagged = issueKeys.has(e.key);
+                      return (
+                        <tr
+                          key={e.key}
+                          className={`border-b border-slate-800/60 ${flagged ? 'bg-amber-950/20' : ''}`}
+                        >
+                          <td className="py-2 pl-4 pr-3 whitespace-nowrap font-mono text-slate-400">{when(e.at)}</td>
+                          <td className="py-2 pr-3 whitespace-nowrap text-slate-400">{SOURCE_LABELS[e.source]}</td>
+                          <td className="py-2 pr-3 whitespace-nowrap">{e.merchantName ?? '—'}</td>
+                          <td className="py-2 pr-3 whitespace-nowrap font-mono text-slate-400">{e.actorLabel ?? '—'}</td>
+                          <td className="py-2 pr-3 whitespace-nowrap font-mono">{e.entityLabel}</td>
+                          <td className="py-2 pr-3 whitespace-nowrap">
+                            <span className="rounded-md bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-200">
+                              {e.action}
+                            </span>
+                          </td>
+                          <td className="py-2 pr-3 text-right font-mono">{inr(e.amountInr)}</td>
+                          <td className="py-2 pr-4">
+                            {flagged && <AlertTriangle size={12} className="mr-1 inline text-amber-400" />}
+                            {e.summary}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

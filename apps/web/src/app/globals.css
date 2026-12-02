@@ -685,16 +685,22 @@
     padding: 0 !important;
   }
 
-  /* The reports tab prints through its own pair of ids, because the document
-   * modal and the reports tab are mutually exclusive — only one is mounted. */
+  /* The reports tab and the audit desk print through their own pairs of ids,
+   * because the document modal, the reports tab and the audit desk are mutually
+   * exclusive — only one is mounted. */
   #ss-report-area,
   #ss-report-area *,
   #ss-report-area-ancestor,
-  #ss-report-area-ancestor * {
+  #ss-report-area-ancestor *,
+  #ss-audit-area,
+  #ss-audit-area *,
+  #ss-audit-area-ancestor,
+  #ss-audit-area-ancestor * {
     visibility: visible;
   }
 
-  #ss-report-area-ancestor {
+  #ss-report-area-ancestor,
+  #ss-audit-area-ancestor {
     position: absolute !important;
     inset: 0 auto auto 0 !important;
     width: 100% !important;
@@ -709,31 +715,39 @@
     margin: 0 !important;
   }
 
-  #ss-report-area section {
+  #ss-report-area section,
+  #ss-audit-area section {
     border: 0 !important;
     background: #ffffff !important;
     padding: 0 0 14px !important;
     break-inside: avoid;
   }
 
-  #ss-report-area h3 {
+  #ss-report-area h3,
+  #ss-audit-area h3 {
     color: #000000 !important;
     font-size: 13px !important;
   }
 
   #ss-report-area p,
   #ss-report-area li,
-  #ss-report-area span {
+  #ss-report-area span,
+  #ss-audit-area p,
+  #ss-audit-area li,
+  #ss-audit-area span {
     color: #3f3f46 !important;
   }
 
-  #ss-report-area table {
+  #ss-report-area table,
+  #ss-audit-area table {
     width: 100% !important;
     border-collapse: collapse !important;
   }
 
   #ss-report-area th,
-  #ss-report-area td {
+  #ss-report-area td,
+  #ss-audit-area th,
+  #ss-audit-area td {
     border-color: #d4d4d8 !important;
     color: #000000 !important;
   }

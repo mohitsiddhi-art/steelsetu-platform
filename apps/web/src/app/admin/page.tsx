@@ -3,7 +3,7 @@ import AdminLogoutButton from '@/components/layout/AdminLogoutButton';
 import Link from 'next/link';
 import { connection } from 'next/server';
 import { requireAdminRole } from '@/services/adminGuard';
-import { Shield, Users, TrendingUp, AlertCircle, FileText, ShieldAlert } from 'lucide-react';
+import { Shield, Users, TrendingUp, AlertCircle, FileText, ShieldAlert, ScrollText } from 'lucide-react';
 
 export const instant = false;
 
@@ -29,6 +29,12 @@ export default async function AdminOverviewPage() {
             <p className="text-slate-400 mt-1">Platform management, supplier KYC verification, and dispute desk.</p>
           </div>
           <div className="flex items-center gap-3">
+            <Link
+              href="/admin/erp-audit"
+              className="inline-flex items-center gap-2 rounded-xl bg-slate-800 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-700 transition-colors"
+            >
+              <ScrollText className="h-4 w-4" /> ERP Audit &amp; Integrity
+            </Link>
             <Link
               href="/admin/moderation"
               className="inline-flex items-center gap-2 rounded-xl bg-ss-orange px-4 py-2.5 text-xs font-bold text-white hover:bg-ss-orange-2 transition-colors"
