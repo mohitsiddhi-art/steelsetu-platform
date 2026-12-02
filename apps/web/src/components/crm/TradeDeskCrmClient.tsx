@@ -1,138 +1,120 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import {
-  getStoredCustomers,
-  saveStoredCustomers,
-  getStoredVendors,
-  saveStoredVendors,
-  getStoredInvoices,
-  saveStoredInvoices,
-  getStoredExpenses,
-  saveStoredExpenses,
-  getStoredTasks,
-  saveStoredTasks,
-  getStoredSettings,
-  saveStoredSettings,
-} from '@/services/crmService';
-import {
-  CrmCustomer,
-  CrmExpense,
-  CrmInvoice,
-  CrmSettings,
-  CrmTask,
-  CrmVendor,
-} from '@/types/crm';
-import {
-  CheckCircle,
-  Clock,
-  DollarSign,
-  FileText,
-  Layers,
-  Plus,
-  Printer,
-  RefreshCw,
-  Send,
-  Settings,
-  Shield,
-  Sparkles,
-  TrendingUp,
-  Users,
-  Check,
-  Calculator,
-  ChevronDown,
-  ChevronUp,
-} from 'lucide-react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import {
+  Building2,
+  ClipboardList,
+  Loader2,
+  Package,
+  ScrollText,
+  ShieldCheck,
+  Truck,
+  Users,
+} from 'lucide-react';
+import { EMPTY_CRM_SNAPSHOT, loadCrmSnapshot, type ErpSnapshot } from '@/services/crmService';
 
-interface TradeDeskCrmClientProps {
-  initialRfqs: any[];
-  userIdentifier: string; // Add identifier to scope storage
-}
-
-export default function TradeDeskCrmClient({ initialRfqs, userIdentifier }: TradeDeskCrmClientProps) {
-  const getScopedKey = (key: string) => `ss_crm_${userIdentifier}_${key}`;
-
-  const [activeTab, setActiveTab] = useState<
-    'pipeline' | 'khata' | 'invoices' | 'expenses' | 'tasks' | 'ai' | 'settings'
-  >('pipeline');
-
-  const [rfqs] = useState<any[]>(initialRfqs);
-  const [customers, setCustomers] = useState<CrmCustomer[]>([]);
-  const [vendors, setVendors] = useState<CrmVendor[]>([]);
-  const [invoices, setInvoices] = useState<CrmInvoice[]>([]);
-  const [expenses, setExpenses] = useState<CrmExpense[]>([]);
-  const [tasks, setTasks] = useState<CrmTask[]>([]);
-  const [settings, setSettings] = useState<CrmSettings>({
-    companyName: '',
-    tagline: '',
-    address: '',
-    city: '',
-    state: '',
-    pincode: '',
-    gstin: '',
-    pan: '',
-    phone: '',
-    email: '',
-    bankName: '',
-    accountNumber: '',
-    ifscCode: '',
-    upiId: '',
-    termsAndConditions: '',
-  });
+/**
+ * Trade-desk CRM shell — Module 3.
+ *
+ * Reads the signed-in merchant's own tenant from the server on mount. Nothing
+ * is cached in the browser, so switching accounts (or signing out) can never
+ * surface another merchant's customers, stock, documents or ledger.
+ */
+export default function TradeDeskCrmClient({ initialRfqs }: { initialRfqs: unknown[] }) {
+  const [snapshot, setSnapshot] = useState<ErpSnapshot>(EMPTY_CRM_SNAPSHOT);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    // In a real app, these services would take the scoped key or user ID
-    // Updating CRM service to be multi-tenant is out of scope for this file update,
-    // but we have updated DEFAULT_SETTINGS in crmService.ts to be empty placeholders.
-    setCustomers(getStoredCustomers());
-    setVendors(getStoredVendors());
-    setInvoices(getStoredInvoices());
-    setExpenses(getStoredExpenses());
-    setTasks(getStoredTasks());
-    setSettings(getStoredSettings());
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await loadCrmSnapshot();
+        if (!cancelled) setSnapshot(data);
+      } catch {
+        if (!cancelled) setError('Could not load your trade desk. Please reload.');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  // Quick Accounting Drawer State
-  const [showAccountingTools, setShowAccountingTools] = useState(true);
-  const [gstAmount, setGstAmount] = useState<number>(0);
-  const [udhaarPrincipal, setUdhaarPrincipal] = useState<number>(0);
-  const [udhaarDays, setUdhaarDays] = useState<number>(30);
-  const [freightBase, setFreightBase] = useState<number>(0);
-  const [freightTons, setFreightTons] = useState<number>(0);
-  const [freightRatePerTon, setFreightRatePerTon] = useState<number>(0);
+  const merchant = snapshot.merchant;
 
-  // Pipeline Filter
-  const [pipelineFilter, setPipelineFilter] = useState<'ALL' | 'NEW_RFQ' | 'QUOTED' | 'APPROVED' | 'INVOICED'>('ALL');
-
-  // Printable Invoice modal state
-  const [selectedInvoice, setSelectedInvoice] = useState<CrmInvoice | null>(null);
-
-  // AI Chatbot State
-  const [openRouterKey, setOpenRouterKey] = useState('');
-  const [aiModel] = useState('google/gemini-2.5-flash');
-  const [chatMessages, setChatMessages] = useState<Array<{ role: 'user' | 'assistant'; content: string }>>([
-    {
-      role: 'assistant',
-      content: 'Namaste! I am your AI Trade Manager. Ask me about active RFQs, customer Udhaar balances, daily revenue, or tasks today.',
-    },
-  ]);
-  const [chatInput, setChatInput] = useState('');
-  const [chatLoading, setChatLoading] = useState(false);
-
-  // New Customer / Expense form states
-  const [newCustName, setNewCustName] = useState('');
-  const [newCustCompany, setNewCustCompany] = useState('');
-  const [newCustGstin, setNewCustGstin] = useState('');
-  const [newCustCity, setNewCustCity] = useState('');
-  const [newCustPhone, setNewCustPhone] = useState('');
-  const [newCustCredit, setNewCustCredit] = useState(0);
+  const tiles = [
+    { label: 'Customers', value: snapshot.customers.length, icon: Users, href: '/trade-desk' },
+    { label: 'Vendors', value: snapshot.vendors.length, icon: Truck, href: '/trade-desk' },
+    { label: 'Stock items', value: snapshot.stock.length, icon: Package, href: '/trade-desk' },
+    { label: 'Documents', value: snapshot.documents.length, icon: ClipboardList, href: '/trade-desk' },
+    { label: 'Ledger entries', value: snapshot.ledger.length, icon: ScrollText, href: '/trade-desk' },
+  ];
 
   return (
-    <div className="p-6">
-      <h1 className="text-2xl font-bold mb-4">Trade Desk CRM</h1>
-      <p className="text-ss-muted mb-6">Welcome to your secure trade workspace.</p>
-      {/* Rest of the CRM UI remains unchanged, just using the new empty-state defaults */}
+    <div className="space-y-6">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-blue-300">
+            <Building2 size={14} /> Trade Desk CRM
+          </div>
+          <h1 className="mt-1 text-xl font-bold text-white">
+            {loading ? 'Loading your workspace…' : merchant?.legalName ?? 'No merchant yet'}
+          </h1>
+          <p className="mt-1 text-xs text-slate-400">
+            {merchant?.gstin ? (
+              <>
+                GSTIN <span className="font-mono">{merchant.gstin}</span>
+                {merchant.city ? ` · ${merchant.city}` : ''}
+              </>
+            ) : (
+              'Your own tenant — customers, stock, documents and ledger are scoped to this account only.'
+            )}
+          </p>
+        </div>
+        {loading && <Loader2 size={16} className="animate-spin text-slate-500" />}
+      </header>
+
+      <div className="flex items-start gap-2 rounded-2xl border border-slate-800 bg-slate-900/50 p-4 text-[11px] leading-relaxed text-slate-400">
+        <ShieldCheck size={14} className="mt-0.5 shrink-0 text-emerald-400" />
+        <span>
+          Every record below belongs to <span className="text-slate-200">{merchant?.legalName ?? 'this merchant'}</span>.
+          Reads and writes are scoped by the database itself (tenant membership policies), and nothing is stored in the
+          browser — so no other account can see this data.
+        </span>
+      </div>
+
+      {error && (
+        <div className="rounded-xl border border-red-800 bg-red-950/60 px-3 py-2 text-xs text-red-300">{error}</div>
+      )}
+
+      <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        {tiles.map((tile) => {
+          const Icon = tile.icon;
+          return (
+            <Link
+              key={tile.label}
+              href={tile.href}
+              className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4 transition-colors hover:border-slate-600"
+            >
+              <div className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-wide text-slate-400">
+                <Icon size={13} className="text-blue-400" />
+                {tile.label}
+              </div>
+              <div className="mt-1.5 font-mono text-xl font-bold text-white">
+                {loading ? '—' : tile.value}
+              </div>
+            </Link>
+          );
+        })}
+      </section>
+
+      <p className="text-[10px] text-slate-500">
+        RFQs visible to this session: {initialRfqs.length}. Stock only moves by posting a movement, and the udhaar
+        ledger is append-only double entry — corrections are new entries, never edits.
+      </p>
     </div>
   );
 }

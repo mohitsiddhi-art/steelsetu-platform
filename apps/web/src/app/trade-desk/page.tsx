@@ -4,7 +4,6 @@ import QuoteBuilder from '@/components/crm/QuoteBuilder';
 import OrderControl from '@/components/crm/OrderControl';
 import { connection } from 'next/server';
 import { getAllRfqs } from '@/services/rfqService';
-import { getCurrentProfile } from '@/services/userService';
 import { getStaffIdentity } from '@/services/authService';
 import { getSuppliers } from '@/services/platformService';
 import { getStaffOrders } from '@/services/orderService';
@@ -14,9 +13,6 @@ export const instant = false;
 export default async function TradeDeskPage() {
   // Reads the session cookie (profile + staff claim), so it is request-time.
   await connection();
-
-  const profile = await getCurrentProfile();
-  const userIdentifier = profile?.id || 'anonymous';
 
   const staff = await getStaffIdentity();
 
@@ -58,7 +54,7 @@ export default async function TradeDeskPage() {
         )}
       </div>
 
-      <TradeDeskCrmClient initialRfqs={initialRfqs} userIdentifier={userIdentifier} />
+      <TradeDeskCrmClient initialRfqs={initialRfqs} />
     </div>
   );
 }

@@ -750,6 +750,230 @@ export interface Database {
         Update: Partial<Database['public']['Tables']['order_status_events']['Insert']>;
         Relationships: [];
       };
+      merchants: {
+        Row: {
+          id: string;
+          owner_user_id: string;
+          legal_name: string;
+          brand_name: string | null;
+          gstin: string | null;
+          pan: string | null;
+          phone: string | null;
+          email: string | null;
+          address: string | null;
+          city: string | null;
+          state: string | null;
+          pincode: string | null;
+          invoice_prefix: string;
+          default_gst_pct: number;
+          is_active: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['merchants']['Row']> & {
+          owner_user_id: string;
+          legal_name: string;
+        };
+        Update: Partial<Database['public']['Tables']['merchants']['Insert']>;
+        Relationships: [];
+      };
+      merchant_members: {
+        Row: {
+          id: string;
+          merchant_id: string;
+          user_id: string;
+          role: string;
+          created_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['merchant_members']['Row']> & {
+          merchant_id: string;
+          user_id: string;
+        };
+        Update: Partial<Database['public']['Tables']['merchant_members']['Insert']>;
+        Relationships: [];
+      };
+      erp_customers: {
+        Row: {
+          id: string;
+          merchant_id: string;
+          name: string;
+          company_name: string | null;
+          gstin: string | null;
+          pan: string | null;
+          phone: string | null;
+          email: string | null;
+          city: string | null;
+          state: string | null;
+          credit_limit_inr: number;
+          opening_balance_inr: number;
+          notes: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['erp_customers']['Row']> & {
+          merchant_id: string;
+          name: string;
+        };
+        Update: Partial<Database['public']['Tables']['erp_customers']['Insert']>;
+        Relationships: [];
+      };
+      erp_vendors: {
+        Row: {
+          id: string;
+          merchant_id: string;
+          name: string;
+          mill_name: string | null;
+          category: string | null;
+          city: string | null;
+          gstin: string | null;
+          phone: string | null;
+          opening_balance_inr: number;
+          notes: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['erp_vendors']['Row']> & {
+          merchant_id: string;
+          name: string;
+        };
+        Update: Partial<Database['public']['Tables']['erp_vendors']['Insert']>;
+        Relationships: [];
+      };
+      stock_items: {
+        Row: {
+          id: string;
+          merchant_id: string;
+          product_id: string | null;
+          sku: string;
+          description: string;
+          grade: string | null;
+          hsn: string | null;
+          uom: string;
+          quantity: number;
+          reorder_level: number;
+          avg_cost_per_unit: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['stock_items']['Row']> & {
+          merchant_id: string;
+          sku: string;
+          description: string;
+        };
+        Update: Partial<Database['public']['Tables']['stock_items']['Insert']>;
+        Relationships: [];
+      };
+      erp_documents: {
+        Row: {
+          id: string;
+          merchant_id: string;
+          doc_type: string;
+          doc_number: string;
+          doc_date: string;
+          due_date: string | null;
+          customer_id: string | null;
+          vendor_id: string | null;
+          party_name: string | null;
+          party_gstin: string | null;
+          place_of_supply: string | null;
+          is_interstate: boolean;
+          subtotal_inr: number;
+          freight_inr: number;
+          loading_inr: number;
+          discount_inr: number;
+          cgst_inr: number;
+          sgst_inr: number;
+          igst_inr: number;
+          round_off_inr: number;
+          grand_total_inr: number;
+          status: string;
+          notes: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['erp_documents']['Row']> & {
+          merchant_id: string;
+          doc_type: string;
+          doc_number: string;
+        };
+        Update: Partial<Database['public']['Tables']['erp_documents']['Insert']>;
+        Relationships: [];
+      };
+      erp_document_items: {
+        Row: {
+          id: string;
+          document_id: string;
+          merchant_id: string;
+          position: number;
+          stock_item_id: string | null;
+          description: string;
+          grade_or_spec: string | null;
+          hsn: string | null;
+          quantity: number;
+          uom: string;
+          rate_per_unit: number;
+          taxable_value: number;
+          gst_rate_pct: number;
+          cgst_inr: number;
+          sgst_inr: number;
+          igst_inr: number;
+          line_total_inr: number;
+        };
+        Insert: Partial<Database['public']['Tables']['erp_document_items']['Row']> & {
+          document_id: string;
+          merchant_id: string;
+          description: string;
+        };
+        Update: Partial<Database['public']['Tables']['erp_document_items']['Insert']>;
+        Relationships: [];
+      };
+      stock_movements: {
+        Row: {
+          id: string;
+          merchant_id: string;
+          stock_item_id: string;
+          document_id: string | null;
+          movement_type: string;
+          quantity_delta: number;
+          balance_after: number | null;
+          reason: string | null;
+          created_by: string | null;
+          created_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['stock_movements']['Row']> & {
+          merchant_id: string;
+          stock_item_id: string;
+          movement_type: string;
+          quantity_delta: number;
+        };
+        Update: Partial<Database['public']['Tables']['stock_movements']['Insert']>;
+        Relationships: [];
+      };
+      ledger_entries: {
+        Row: {
+          id: string;
+          merchant_id: string;
+          entry_date: string;
+          account_type: string;
+          party_id: string | null;
+          party_name: string | null;
+          voucher_type: string;
+          voucher_ref: string | null;
+          document_id: string | null;
+          narration: string | null;
+          debit_inr: number;
+          credit_inr: number;
+          created_by: string | null;
+          created_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['ledger_entries']['Row']> & {
+          merchant_id: string;
+          account_type: string;
+        };
+        Update: Partial<Database['public']['Tables']['ledger_entries']['Insert']>;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {

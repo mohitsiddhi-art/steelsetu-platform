@@ -31,22 +31,24 @@ export default function BillGeneratorPage() {
   const [docType, setDocType] = useState<'TAX_INVOICE' | 'PROFORMA' | 'PURCHASE_ORDER' | 'CHALLAN'>('TAX_INVOICE');
   const [statutoryCopy, setStatutoryCopy] = useState<'ORIGINAL' | 'DUPLICATE' | 'TRIPLICATE'>('ORIGINAL');
 
-  // Company Details (Sender)
-  const [companyName, setCompanyName] = useState('Singhi Enterprises');
-  const [tagline, setTagline] = useState('Registered Industrial Steel Stockist & Commercial Trade Desk');
-  const [address, setAddress] = useState('Maharshi Debendra Road, Burrabazar');
-  const [city, setCity] = useState('Kolkata');
-  const [pincode, setPincode] = useState('700007');
-  const [gstin, setGstin] = useState('19AABCS1428K1ZU');
-  const [pan, setPan] = useState('AABCS1428K');
-  const [phone, setPhone] = useState('+91 98830 51500');
-  const [email, setEmail] = useState('hello@steelsetu.com');
-  const [upiId, setUpiId] = useState('singhienterprises@okhdfcbank');
+  // Company Details (Sender) — deliberately blank: the operator's identity and
+  // financial credentials must never be prefilled onto every user's document.
+  // (Wiring these from the merchant record is the next step.)
+  const [companyName, setCompanyName] = useState('');
+  const [tagline, setTagline] = useState('');
+  const [address, setAddress] = useState('');
+  const [city, setCity] = useState('');
+  const [pincode, setPincode] = useState('');
+  const [gstin, setGstin] = useState('');
+  const [pan, setPan] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [upiId, setUpiId] = useState('');
 
   // Bank Details
-  const [bankName, setBankName] = useState('HDFC Bank, Burrabazar Branch');
-  const [accountNumber, setAccountNumber] = useState('50200012345678');
-  const [ifscCode, setIfscCode] = useState('HDFC0001234');
+  const [bankName, setBankName] = useState('');
+  const [accountNumber, setAccountNumber] = useState('');
+  const [ifscCode, setIfscCode] = useState('');
 
   // Buyer Details (Recipient)
   const [buyerName, setBuyerName] = useState('M/s. Bengal Infra & Builders Pvt Ltd');

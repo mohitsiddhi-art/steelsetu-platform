@@ -11,15 +11,17 @@ interface RfqModalProps {
 }
 
 export default function RfqModal({ product, onClose }: RfqModalProps) {
-  // Smart Defaults (UX Psychology #1)
-  const [buyerName, setBuyerName] = useState('Rajesh Sharma');
-  const [companyName, setCompanyName] = useState('Apex Infra & Builders Pvt Ltd');
-  const [gstNumber, setGstNumber] = useState('19AABCA1234F1Z8');
+  // No prefilled identity: a buyer enters their own details. Only the quantity
+  // is seeded, from the product's minimum order — never a fake name, company,
+  // GSTIN or PIN that could be submitted as-is.
+  const [buyerName, setBuyerName] = useState('');
+  const [companyName, setCompanyName] = useState('');
+  const [gstNumber, setGstNumber] = useState('');
   const [tons, setTons] = useState<string>(String(product?.minimumOrderTons || 10));
-  const [pincode, setPincode] = useState('700001');
-  const [deliveryLocation, setDeliveryLocation] = useState('Kolkata / Eastern India Hub');
-  const [customGrade, setCustomGrade] = useState(product?.grade || 'IS 1786 Fe 500D / IS 2062 E250');
-  const [customSpecs, setCustomSpecs] = useState('Standard Mill Length (12m) with MTC');
+  const [pincode, setPincode] = useState('');
+  const [deliveryLocation, setDeliveryLocation] = useState('');
+  const [customGrade, setCustomGrade] = useState(product?.grade ?? '');
+  const [customSpecs, setCustomSpecs] = useState('');
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -47,7 +49,10 @@ export default function RfqModal({ product, onClose }: RfqModalProps) {
           tons: numericTons,
           productId: product.id,
           pincode,
-          customSpecs: `${customGrade} | Location: ${deliveryLocation} | ${customSpecs}`,
+          customSpecs: [customGrade, deliveryLocation ? `Location: ${deliveryLocation}` : '', customSpecs]
+            .map((part) => part.trim())
+            .filter(Boolean)
+            .join(' | ') || null,
         }),
       });
 
@@ -147,6 +152,7 @@ export default function RfqModal({ product, onClose }: RfqModalProps) {
                   <input
                     required
                     type="text"
+                    placeholder="e.g. Rajesh Sharma"
                     value={buyerName}
                     onChange={(e) => setBuyerName(e.target.value)}
                     className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-blue-500"
@@ -157,6 +163,7 @@ export default function RfqModal({ product, onClose }: RfqModalProps) {
                   <input
                     required
                     type="text"
+                    placeholder="e.g. Apex Infra Pvt Ltd"
                     value={companyName}
                     onChange={(e) => setCompanyName(e.target.value)}
                     className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-blue-500"
@@ -171,6 +178,7 @@ export default function RfqModal({ product, onClose }: RfqModalProps) {
                     required
                     type="text"
                     maxLength={15}
+                    placeholder="15-character GSTIN"
                     value={gstNumber}
                     onChange={(e) => setGstNumber(e.target.value.toUpperCase())}
                     className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-blue-500 font-mono uppercase"
@@ -193,6 +201,7 @@ export default function RfqModal({ product, onClose }: RfqModalProps) {
                     required
                     type="text"
                     maxLength={6}
+                    placeholder="e.g. 700001"
                     value={pincode}
                     onChange={(e) => setPincode(e.target.value)}
                     className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white font-mono focus:outline-none focus:border-blue-500"
@@ -205,6 +214,7 @@ export default function RfqModal({ product, onClose }: RfqModalProps) {
                   <label className="block text-slate-400 mb-1 font-medium">Steel Grade / Specification</label>
                   <input
                     type="text"
+                    placeholder="e.g. IS 1786 Fe 500D"
                     value={customGrade}
                     onChange={(e) => setCustomGrade(e.target.value)}
                     className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-blue-500"
@@ -214,6 +224,7 @@ export default function RfqModal({ product, onClose }: RfqModalProps) {
                   <label className="block text-slate-400 mb-1 font-medium">Destination Hub</label>
                   <input
                     type="text"
+                    placeholder="e.g. Kolkata / Durgapur"
                     value={deliveryLocation}
                     onChange={(e) => setDeliveryLocation(e.target.value)}
                     className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-blue-500"

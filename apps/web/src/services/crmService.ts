@@ -1,190 +1,158 @@
 'use client';
 
 import {
-  CrmCustomer,
-  CrmExpense,
-  CrmInvoice,
-  CrmSettings,
-  CrmTask,
-  CrmVendor,
-  StaffMember,
-} from '@/types/crm';
-import { getAllRfqs } from '@/services/rfqService';
+  addCustomerAction,
+  addStockItemAction,
+  addVendorAction,
+  createErpDocumentAction,
+  listMembersAction,
+  loadCrmSnapshotAction,
+  peekDocumentNumberAction,
+  postLedgerAction,
+  postStockMovementAction,
+} from '@/app/actions/erpActions';
+import type {
+  DocumentItemInput,
+  DocumentType,
+  ErpCustomer,
+  ErpDocument,
+  ErpMember,
+  ErpSnapshot,
+  ErpStockItem,
+  ErpVendor,
+  LedgerLine,
+  MovementType,
+  Result,
+} from '@/services/erpService';
 
-const STORAGE_KEY_CUSTOMERS = 'steelsetu_crm_customers_v1';
-const STORAGE_KEY_VENDORS = 'steelsetu_crm_vendors_v1';
-const STORAGE_KEY_INVOICES = 'steelsetu_crm_invoices_v1';
-const STORAGE_KEY_EXPENSES = 'steelsetu_crm_expenses_v1';
-const STORAGE_KEY_TASKS = 'steelsetu_crm_tasks_v1';
-const STORAGE_KEY_SETTINGS = 'steelsetu_crm_settings_v1';
-const STORAGE_KEY_STAFF = 'steelsetu_crm_staff_v1';
+/**
+ * Trade-desk CRM client layer — Module 3.
+ *
+ * There is **no browser storage here at all**. Every read and write goes to the
+ * server, where `erpService` resolves the caller's own merchant from the
+ * session and the `is_merchant_member()` RLS policies scope the rows.
+ *
+ * This replaces the previous `localStorage` implementation, whose keys were
+ * global and unscoped (`steelsetu_crm_customers_v1`, …) — so every visitor on a
+ * browser shared a single CRM/Khata/Bill bucket, including a shared `anonymous`
+ * one for signed-out sessions. Nothing is cached client-side now, so separate
+ * sessions can never read each other's data.
+ */
 
-export const DEFAULT_SETTINGS: CrmSettings = {
-  companyName: '',
-  tagline: '',
-  address: '',
-  city: '',
-  state: '',
-  pincode: '',
-  gstin: '',
-  pan: '',
-  phone: '',
-  email: '',
-  bankName: '',
-  accountNumber: '',
-  ifscCode: '',
-  upiId: '',
-  termsAndConditions: '',
+export type {
+  DocumentItemInput,
+  DocumentType,
+  ErpCustomer,
+  ErpDocument,
+  ErpMember,
+  ErpSnapshot,
+  ErpStockItem,
+  ErpVendor,
+  LedgerLine,
+  MovementType,
+  Result,
 };
 
-export const DEFAULT_CUSTOMERS: CrmCustomer[] = [];
-export const DEFAULT_VENDORS: CrmVendor[] = [];
-export const DEFAULT_INVOICES: CrmInvoice[] = [];
-export const DEFAULT_EXPENSES: CrmExpense[] = [];
-export const DEFAULT_TASKS: CrmTask[] = [];
-export const DEFAULT_STAFF: StaffMember[] = [];
+/** Empty snapshot used before the first load resolves. */
+export const EMPTY_CRM_SNAPSHOT: ErpSnapshot = {
+  merchant: null,
+  customers: [],
+  vendors: [],
+  stock: [],
+  documents: [],
+  ledger: [],
+};
 
-// LocalStorage Helper Functions
-export function getStoredCustomers(): CrmCustomer[] {
-  if (typeof window === 'undefined') return DEFAULT_CUSTOMERS;
-  const raw = localStorage.getItem(STORAGE_KEY_CUSTOMERS);
-  if (!raw) {
-    localStorage.setItem(STORAGE_KEY_CUSTOMERS, JSON.stringify(DEFAULT_CUSTOMERS));
-    return DEFAULT_CUSTOMERS;
-  }
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return DEFAULT_CUSTOMERS;
-  }
+/** The caller's own tenant, plus its customers, vendors, stock and documents. */
+export async function loadCrmSnapshot(): Promise<ErpSnapshot> {
+  return loadCrmSnapshotAction();
 }
 
-export function saveStoredCustomers(customers: CrmCustomer[]): void {
-  if (typeof window === 'undefined') return;
-  localStorage.setItem(STORAGE_KEY_CUSTOMERS, JSON.stringify(customers));
+/** The tenant's members and their roles (read-only). */
+export async function loadMembers(): Promise<ErpMember[]> {
+  return listMembersAction();
 }
 
-export function getStoredVendors(): CrmVendor[] {
-  if (typeof window === 'undefined') return DEFAULT_VENDORS;
-  const raw = localStorage.getItem(STORAGE_KEY_VENDORS);
-  if (!raw) {
-    localStorage.setItem(STORAGE_KEY_VENDORS, JSON.stringify(DEFAULT_VENDORS));
-    return DEFAULT_VENDORS;
-  }
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return DEFAULT_VENDORS;
-  }
+export async function addCustomer(input: {
+  name: string;
+  companyName?: string | null;
+  gstin?: string | null;
+  phone?: string | null;
+  city?: string | null;
+  creditLimitInr?: number;
+  openingBalanceInr?: number;
+}): Promise<Result<ErpCustomer>> {
+  return addCustomerAction(input);
 }
 
-export function saveStoredVendors(vendors: CrmVendor[]): void {
-  if (typeof window === 'undefined') return;
-  localStorage.setItem(STORAGE_KEY_VENDORS, JSON.stringify(vendors));
+export async function addVendor(input: {
+  name: string;
+  millName?: string | null;
+  category?: string | null;
+  city?: string | null;
+  gstin?: string | null;
+  phone?: string | null;
+  openingBalanceInr?: number;
+}): Promise<Result<ErpVendor>> {
+  return addVendorAction(input);
 }
 
-export function getStoredInvoices(): CrmInvoice[] {
-  if (typeof window === 'undefined') return DEFAULT_INVOICES;
-  const raw = localStorage.getItem(STORAGE_KEY_INVOICES);
-  if (!raw) {
-    localStorage.setItem(STORAGE_KEY_INVOICES, JSON.stringify(DEFAULT_INVOICES));
-    return DEFAULT_INVOICES;
-  }
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return DEFAULT_INVOICES;
-  }
+export async function addStockItem(input: {
+  sku: string;
+  description: string;
+  grade?: string | null;
+  hsn?: string | null;
+  uom?: string;
+  quantity?: number;
+  reorderLevel?: number;
+  avgCostPerUnit?: number;
+}): Promise<Result<ErpStockItem>> {
+  return addStockItemAction(input);
 }
 
-export function saveStoredInvoices(invoices: CrmInvoice[]): void {
-  if (typeof window === 'undefined') return;
-  localStorage.setItem(STORAGE_KEY_INVOICES, JSON.stringify(invoices));
+/** Post a stock movement — the only supported way stock moves. */
+export async function postStockMovement(input: {
+  stockItemId: string;
+  movementType: MovementType;
+  quantityDelta: number;
+  documentId?: string | null;
+  reason?: string | null;
+}): Promise<Result<{ id: string; balanceAfter: number | null }>> {
+  return postStockMovementAction(input);
 }
 
-export function getStoredExpenses(): CrmExpense[] {
-  if (typeof window === 'undefined') return DEFAULT_EXPENSES;
-  const raw = localStorage.getItem(STORAGE_KEY_EXPENSES);
-  if (!raw) {
-    localStorage.setItem(STORAGE_KEY_EXPENSES, JSON.stringify(DEFAULT_EXPENSES));
-    return DEFAULT_EXPENSES;
-  }
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return DEFAULT_EXPENSES;
-  }
+/** Post a balanced double-entry voucher (append-only; corrections are new entries). */
+export async function postLedger(input: {
+  voucherType: string;
+  voucherRef?: string | null;
+  documentId?: string | null;
+  entryDate?: string | null;
+  narration?: string | null;
+  lines: LedgerLine[];
+}): Promise<Result<{ posted: number }>> {
+  return postLedgerAction(input);
 }
 
-export function saveStoredExpenses(expenses: CrmExpense[]): void {
-  if (typeof window === 'undefined') return;
-  localStorage.setItem(STORAGE_KEY_EXPENSES, JSON.stringify(expenses));
+/** Preview the next sequential document number for this tenant. */
+export async function peekDocumentNumber(docType: DocumentType): Promise<string> {
+  return peekDocumentNumberAction(docType);
 }
 
-export function getStoredTasks(): CrmTask[] {
-  if (typeof window === 'undefined') return DEFAULT_TASKS;
-  const raw = localStorage.getItem(STORAGE_KEY_TASKS);
-  if (!raw) {
-    localStorage.setItem(STORAGE_KEY_TASKS, JSON.stringify(DEFAULT_TASKS));
-    return DEFAULT_TASKS;
-  }
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return DEFAULT_TASKS;
-  }
-}
-
-export function saveStoredTasks(tasks: CrmTask[]): void {
-  if (typeof window === 'undefined') return;
-  localStorage.setItem(STORAGE_KEY_TASKS, JSON.stringify(tasks));
-}
-
-export function getStoredSettings(): CrmSettings {
-  if (typeof window === 'undefined') return DEFAULT_SETTINGS;
-  const raw = localStorage.getItem(STORAGE_KEY_SETTINGS);
-  if (!raw) {
-    localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(DEFAULT_SETTINGS));
-    return DEFAULT_SETTINGS;
-  }
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return DEFAULT_SETTINGS;
-  }
-}
-
-export function saveStoredSettings(settings: CrmSettings): void {
-  if (typeof window === 'undefined') return;
-  localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings));
-}
-
-export function getStoredStaff(): StaffMember[] {
-  if (typeof window === 'undefined') return DEFAULT_STAFF;
-  const raw = localStorage.getItem(STORAGE_KEY_STAFF);
-  if (!raw) {
-    localStorage.setItem(STORAGE_KEY_STAFF, JSON.stringify(DEFAULT_STAFF));
-    return DEFAULT_STAFF;
-  }
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return DEFAULT_STAFF;
-  }
-}
-
-export function saveStoredStaff(staff: StaffMember[]): void {
-  if (typeof window === 'undefined') return;
-  localStorage.setItem(STORAGE_KEY_STAFF, JSON.stringify(staff));
-}
-
-export function resetDemoCrmData(): void {
-  if (typeof window === 'undefined') return;
-  localStorage.setItem(STORAGE_KEY_CUSTOMERS, JSON.stringify(DEFAULT_CUSTOMERS));
-  localStorage.setItem(STORAGE_KEY_VENDORS, JSON.stringify(DEFAULT_VENDORS));
-  localStorage.setItem(STORAGE_KEY_INVOICES, JSON.stringify(DEFAULT_INVOICES));
-  localStorage.setItem(STORAGE_KEY_EXPENSES, JSON.stringify(DEFAULT_EXPENSES));
-  localStorage.setItem(STORAGE_KEY_TASKS, JSON.stringify(DEFAULT_TASKS));
-  localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(DEFAULT_SETTINGS));
-  localStorage.setItem(STORAGE_KEY_STAFF, JSON.stringify(DEFAULT_STAFF));
+export async function createErpDocument(input: {
+  docType: DocumentType;
+  docDate?: string | null;
+  dueDate?: string | null;
+  customerId?: string | null;
+  vendorId?: string | null;
+  partyName?: string | null;
+  partyGstin?: string | null;
+  placeOfSupply?: string | null;
+  isInterstate?: boolean;
+  freightInr?: number;
+  loadingInr?: number;
+  discountInr?: number;
+  notes?: string | null;
+  items: DocumentItemInput[];
+}): Promise<Result<ErpDocument>> {
+  return createErpDocumentAction(input);
 }
