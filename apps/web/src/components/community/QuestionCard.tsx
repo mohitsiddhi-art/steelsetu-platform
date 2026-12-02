@@ -1,20 +1,34 @@
 'use client';
 
-import { TechnicalQaItem } from '@/services/communityService';
-import { ThumbsUp, MessageSquare, CheckCircle2, ShieldAlert } from 'lucide-react';
+import { TechnicalQaItem, upvoteQuestion } from '@/services/communityService';
+import { ThumbsUp, MessageSquare, CheckCircle2 } from 'lucide-react';
 import { useState } from 'react';
 
 export default function QuestionCard({ item }: { item: TechnicalQaItem }) {
   const [upvotes, setUpvotes] = useState(item.upvotes);
   const [voted, setVoted] = useState(false);
+  const [pending, setPending] = useState(false);
 
-  function handleUpvote() {
+  async function handleUpvote() {
+    if (pending) return;
+
     if (voted) {
-      setUpvotes(upvotes - 1);
+      // Un-voting is local only: the anonymous upvote row carries no owner
+      // to delete it by, so the count reconciles on the next feed load.
+      setUpvotes((current) => Math.max(current - 1, 0));
       setVoted(false);
-    } else {
-      setUpvotes(upvotes + 1);
-      setVoted(true);
+      return;
+    }
+
+    // Optimistic bump, then reconcile with the database counter.
+    setVoted(true);
+    setUpvotes((current) => current + 1);
+    setPending(true);
+    try {
+      const fresh = await upvoteQuestion(item.id);
+      if (fresh !== null) setUpvotes(fresh);
+    } finally {
+      setPending(false);
     }
   }
 

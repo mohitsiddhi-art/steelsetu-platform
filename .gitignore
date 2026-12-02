@@ -20,6 +20,10 @@
 # production
 /build
 
+# build caches / output
+.turbo
+dist
+
 # misc
 .DS_Store
 *.pem

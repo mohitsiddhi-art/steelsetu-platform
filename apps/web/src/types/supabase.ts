@@ -418,6 +418,217 @@ export interface Database {
         Update: Partial<Database['public']['Tables']['quality_claims']['Insert']>;
         Relationships: [];
       };
+      // --- Phase 1: Community & Trust (migration 20261122_006) -------------
+      community_questions: {
+        Row: {
+          id: string;
+          group_id: string | null;
+          user_id: string | null;
+          author_name: string;
+          company: string | null;
+          title: string;
+          content: string;
+          standard_ref: string | null;
+          is_verified_answer: boolean;
+          upvotes: number;
+          replies_count: number;
+          is_active: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['community_questions']['Row']> & {
+          author_name: string;
+          title: string;
+          content: string;
+        };
+        Update: Partial<Database['public']['Tables']['community_questions']['Insert']>;
+        Relationships: [];
+      };
+      community_answers: {
+        Row: {
+          id: string;
+          question_id: string;
+          user_id: string | null;
+          author_name: string;
+          company: string | null;
+          content: string;
+          upvotes: number;
+          is_verified: boolean;
+          created_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['community_answers']['Row']> & {
+          question_id: string;
+          author_name: string;
+          content: string;
+        };
+        Update: Partial<Database['public']['Tables']['community_answers']['Insert']>;
+        Relationships: [];
+      };
+      community_upvotes: {
+        Row: {
+          id: string;
+          question_id: string | null;
+          answer_id: string | null;
+          user_id: string | null;
+          created_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['community_upvotes']['Row']>;
+        Update: Partial<Database['public']['Tables']['community_upvotes']['Insert']>;
+        Relationships: [];
+      };
+      community_buy_requirements: {
+        Row: {
+          id: string;
+          group_id: string | null;
+          user_id: string | null;
+          buyer_name: string;
+          company: string;
+          requirement: string;
+          location: string | null;
+          target_price: string | null;
+          quantity_tons: number | null;
+          is_active: boolean;
+          created_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['community_buy_requirements']['Row']> & {
+          buyer_name: string;
+          company: string;
+          requirement: string;
+        };
+        Update: Partial<Database['public']['Tables']['community_buy_requirements']['Insert']>;
+        Relationships: [];
+      };
+      community_logistics_updates: {
+        Row: {
+          id: string;
+          user_id: string | null;
+          route: string;
+          vehicle_type: string;
+          rate_per_mt: string | null;
+          availability: string | null;
+          is_active: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['community_logistics_updates']['Row']> & {
+          route: string;
+          vehicle_type: string;
+        };
+        Update: Partial<Database['public']['Tables']['community_logistics_updates']['Insert']>;
+        Relationships: [];
+      };
+      community_polls: {
+        Row: {
+          id: string;
+          group_id: string | null;
+          question: string;
+          options: Json;
+          total_votes: number;
+          is_active: boolean;
+          created_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['community_polls']['Row']> & {
+          question: string;
+        };
+        Update: Partial<Database['public']['Tables']['community_polls']['Insert']>;
+        Relationships: [];
+      };
+      community_poll_votes: {
+        Row: {
+          id: string;
+          poll_id: string;
+          option_id: string;
+          user_id: string | null;
+          created_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['community_poll_votes']['Row']> & {
+          poll_id: string;
+          option_id: string;
+        };
+        Update: Partial<Database['public']['Tables']['community_poll_votes']['Insert']>;
+        Relationships: [];
+      };
+      supplier_trust_scores: {
+        Row: {
+          id: string;
+          supplier_id: string;
+          trust_score: number;
+          verification_status: string;
+          tier: string;
+          response_rate_pct: number;
+          on_time_delivery_pct: number;
+          complaint_count: number;
+          order_count: number;
+          last_computed_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['supplier_trust_scores']['Row']> & {
+          supplier_id: string;
+        };
+        Update: Partial<Database['public']['Tables']['supplier_trust_scores']['Insert']>;
+        Relationships: [];
+      };
+      trust_badges: {
+        Row: {
+          code: string;
+          label: string;
+          description: string | null;
+          min_score: number;
+          accent_color: string;
+          sort_order: number;
+        };
+        Insert: Partial<Database['public']['Tables']['trust_badges']['Row']> & {
+          code: string;
+          label: string;
+        };
+        Update: Partial<Database['public']['Tables']['trust_badges']['Insert']>;
+        Relationships: [];
+      };
+      supplier_badges: {
+        Row: {
+          id: string;
+          supplier_id: string;
+          badge_code: string;
+          awarded_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['supplier_badges']['Row']> & {
+          supplier_id: string;
+          badge_code: string;
+        };
+        Update: Partial<Database['public']['Tables']['supplier_badges']['Insert']>;
+        Relationships: [];
+      };
+      complaints: {
+        Row: {
+          id: string;
+          complaint_ref: string;
+          user_id: string | null;
+          buyer_name: string;
+          mobile: string;
+          invoice_no: string | null;
+          against_entity_type: string | null;
+          against_entity_name: string | null;
+          supplier_id: string | null;
+          rfq_reference_id: string | null;
+          discrepancy_type: string;
+          description: string;
+          status: string;
+          resolution_status: string;
+          whatsapp_sent: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['complaints']['Row']> & {
+          complaint_ref: string;
+          buyer_name: string;
+          mobile: string;
+          discrepancy_type: string;
+          description: string;
+        };
+        Update: Partial<Database['public']['Tables']['complaints']['Insert']>;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;
