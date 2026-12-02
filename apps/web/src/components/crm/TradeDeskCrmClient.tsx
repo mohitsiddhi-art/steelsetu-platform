@@ -40,6 +40,7 @@ import {
   postPayment,
   postReceipt,
   postStockMovement,
+  receivePurchaseOrder,
   removeMember,
   updateDocumentStatus,
   updateMemberRole,
@@ -56,6 +57,7 @@ import {
   type MerchantRole,
   type MerchantSettingsInput,
   type PartyStatement,
+  type ReceivePurchaseOrderInput,
 } from '@/services/crmService';
 
 /** The roles the database accepts (`merchant_members_role_check`). */
@@ -313,6 +315,15 @@ export default function TradeDeskCrmClient({ initialRfqs }: { initialRfqs: unkno
             run('Post note', () => postAdjustmentNote(input), (r) =>
               `${r.voucherRef} posted${r.notes.length ? ` — ${r.notes.join(' ')}` : ''}`
             )
+          }
+          onReceive={(input) =>
+            run('Receive PO', () => receivePurchaseOrder(input), (r) => {
+              const bits = [`received ${r.receiptValueInr > 0 ? inr(r.receiptValueInr) : 'stock'}`];
+              if (r.received.length) bits.push(`${r.received.length} line(s) into stock`);
+              if (r.ledgerPosted) bits.push(`${r.ledgerRef} voucher posted`);
+              if (r.notes.length) bits.push(r.notes.join(' '));
+              return bits.join(' · ');
+            })
           }
           onIssue={(input) =>
             run('Issue document', () => issueDocument(input), (r: IssueDocumentResult) => {
@@ -827,6 +838,7 @@ function DocumentsTab({
   onIssue,
   onStatusChange,
   onPostNote,
+  onReceive,
   peekNumber,
 }: {
   documents: ErpDocument[];
@@ -844,6 +856,7 @@ function DocumentsTab({
     amountInr: number;
     reason?: string;
   }) => Promise<unknown>;
+  onReceive: (input: ReceivePurchaseOrderInput) => Promise<unknown>;
   peekNumber: (t: DocumentType) => Promise<string>;
 }) {
   const [step, setStep] = useState(1);
@@ -1256,6 +1269,7 @@ function DocumentsTab({
           onClose={() => setOpenDoc(null)}
           onStatusChange={onStatusChange}
           onPostNote={onPostNote}
+          onReceive={onReceive}
         />
       )}
     </div>
@@ -1296,6 +1310,7 @@ function DocumentModal({
   onClose,
   onStatusChange,
   onPostNote,
+  onReceive,
 }: {
   documentId: string;
   merchant: ErpSnapshot['merchant'];
@@ -1308,11 +1323,15 @@ function DocumentModal({
     amountInr: number;
     reason?: string;
   }) => Promise<unknown>;
+  onReceive: (input: ReceivePurchaseOrderInput) => Promise<unknown>;
 }) {
   const [detail, setDetail] = useState<DocumentDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState({ kind: 'CREDIT_NOTE' as 'CREDIT_NOTE' | 'DEBIT_NOTE', amount: '', reason: '' });
+  /** Per-line receipt quantities; an absent key means "the full line". */
+  const [recvQty, setRecvQty] = useState<Record<string, string>>({});
+  const [bookPurchase, setBookPurchase] = useState(true);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -1603,6 +1622,125 @@ function DocumentModal({
                   </ul>
                 )}
               </div>
+
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Status history</p>
+                {detail.events.length === 0 ? (
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    No transitions recorded yet. Every status change is logged by the database from here on.
+                  </p>
+                ) : (
+                  <ol className="mt-1 space-y-1 text-[11px] text-slate-400">
+                    {detail.events.map((e) => (
+                      <li key={e.id} className="flex flex-wrap items-baseline gap-x-2">
+                        <span className="font-mono text-slate-500">
+                          {new Date(e.createdAt).toLocaleString('en-IN')}
+                        </span>
+                        <span className="font-mono text-slate-300">
+                          {e.fromStatus ?? '—'} → {e.toStatus}
+                        </span>
+                        <span className="text-slate-500">
+                          {e.actor ? `by ${e.actor.slice(0, 8)}…${e.actor.slice(-4)}` : 'by the service'}
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+                <p className="mt-1 text-[10px] text-slate-500">
+                  Append-only: the log is written by a trigger, so an entry cannot be edited or removed.
+                </p>
+              </div>
+
+              {doc.docType === 'PURCHASE_ORDER' && (
+                <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                    Receive into stock (GRN)
+                  </p>
+                  {doc.status === 'DRAFT' ? (
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      Issue this purchase order first — a draft may still change.
+                    </p>
+                  ) : doc.status === 'CANCELLED' ? (
+                    <p className="mt-1 text-[11px] text-slate-500">This purchase order was cancelled.</p>
+                  ) : detail.received ? (
+                    <p className="mt-1 text-[11px] text-emerald-300">
+                      Already received into stock. A mistake is fixed with a correcting movement, not by re-receiving.
+                    </p>
+                  ) : (
+                    <form
+                      className="mt-2 space-y-2"
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (busy) return;
+                        const lines = detail.items
+                          .filter((it) => it.stockItemId)
+                          .map((it) => ({
+                            documentItemId: it.id,
+                            quantity: num(recvQty[it.id] ?? it.quantity),
+                          }));
+                        await onReceive({ documentId: doc.id, lines, postLedger: bookPurchase });
+                        setRecvQty({});
+                        await reload();
+                      }}
+                    >
+                      <table className="w-full text-left text-[11px] text-slate-300">
+                        <thead className="text-[10px] uppercase text-slate-500">
+                          <tr>
+                            <th className="py-1 pr-2">Line</th>
+                            <th className="py-1 pr-2 text-right">Ordered</th>
+                            <th className="py-1 text-right">Receiving</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {detail.items.map((it) => (
+                            <tr key={it.id} className="border-t border-slate-800/60">
+                              <td className="py-1.5 pr-2">
+                                {it.description}
+                                {!it.stockItemId && <span className="text-amber-400"> · no stock item</span>}
+                              </td>
+                              <td className="py-1.5 pr-2 text-right font-mono">
+                                {it.quantity} {it.uom}
+                              </td>
+                              <td className="py-1.5 text-right">
+                                {it.stockItemId ? (
+                                  <input
+                                    type="number"
+                                    value={recvQty[it.id] ?? String(it.quantity)}
+                                    onChange={(e) => setRecvQty({ ...recvQty, [it.id]: e.target.value })}
+                                    className="w-24 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-right text-[11px] text-white outline-none focus:border-blue-500"
+                                  />
+                                ) : (
+                                  <span className="text-slate-500">—</span>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      <label className="flex items-center gap-2 text-[11px] text-slate-300">
+                        <input
+                          type="checkbox"
+                          checked={bookPurchase}
+                          onChange={(e) => setBookPurchase(e.target.checked)}
+                        />
+                        Also book the balanced purchase voucher (debit purchase / credit vendor)
+                      </label>
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                      >
+                        {busy ? <Loader2 size={12} className="animate-spin" /> : <Package size={12} />} Receive into
+                        stock
+                      </button>
+                      <p className="text-[10px] text-slate-500">
+                        Posts an IN movement per line — the trigger keeps the stock balance — and books the voucher
+                        pro-rata for a partial receipt. Nothing is ever overwritten.
+                      </p>
+                    </form>
+                  )}
+                </div>
+              )}
             </div>
           </>
         )}

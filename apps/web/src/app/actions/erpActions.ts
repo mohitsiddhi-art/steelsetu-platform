@@ -21,6 +21,8 @@ import {
   MerchantSettingsInput,
   MovementType,
   PartyStatement,
+  ReceivePurchaseOrderInput,
+  ReceivePurchaseOrderResult,
   Result,
   InviteStatus,
   bootstrapMerchant,
@@ -40,6 +42,7 @@ import {
   postPayment,
   postReceipt,
   postStockMovement,
+  receivePurchaseOrder,
   removeMember,
   updateDocumentStatus,
   updateMemberRole,
@@ -227,4 +230,14 @@ export async function postAdjustmentNoteAction(
   input: AdjustmentNoteInput
 ): Promise<Result<{ voucherRef: string; posted: number; notes: string[] }>> {
   return postAdjustmentNote(input);
+}
+
+/**
+ * Receive a purchase order into stock: IN movements + an optional balanced
+ * PURCHASE voucher. Refuses a second receipt of the same document.
+ */
+export async function receivePurchaseOrderAction(
+  input: ReceivePurchaseOrderInput
+): Promise<Result<ReceivePurchaseOrderResult>> {
+  return receivePurchaseOrder(input);
 }

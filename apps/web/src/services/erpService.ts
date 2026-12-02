@@ -1448,6 +1448,7 @@ export interface ErpDocumentItem {
   description: string;
   gradeOrSpec: string | null;
   hsn: string | null;
+  stockItemId: string | null;
   quantity: number;
   uom: string;
   ratePerUnit: number;
@@ -1459,14 +1460,27 @@ export interface ErpDocumentItem {
   lineTotalInr: number;
 }
 
+export interface ErpDocumentStatusEvent {
+  id: string;
+  fromStatus: string | null;
+  toStatus: string;
+  actor: string | null;
+  note: string | null;
+  createdAt: string;
+}
+
 export interface DocumentDetail {
   document: ErpDocument;
   items: ErpDocumentItem[];
   /** Every ledger row this document produced (the sale/purchase voucher and any notes). */
   ledger: ErpLedgerEntry[];
+  /** The status history, oldest first — written by the 019 trigger, read-only here. */
+  events: ErpDocumentStatusEvent[];
   /** Total of credit notes and debit notes already posted against it. */
   creditNotesInr: number;
   debitNotesInr: number;
+  /** True once any IN movement has been posted against this document. */
+  received: boolean;
 }
 
 /**
@@ -1488,7 +1502,7 @@ export async function getDocument(documentId: string): Promise<DocumentDetail | 
 
   if (error || !doc) return null;
 
-  const [{ data: itemRows }, { data: ledgerRows }] = await Promise.all([
+  const [{ data: itemRows }, { data: ledgerRows }, { data: eventRows }, { data: movementRows }] = await Promise.all([
     client
       .from('erp_document_items')
       .select('*')
@@ -1499,6 +1513,13 @@ export async function getDocument(documentId: string): Promise<DocumentDetail | 
       .select('*')
       .eq('document_id', documentId)
       .order('created_at', { ascending: true }),
+    // Written by the migration-019 trigger; a plain tenant-scoped read here.
+    client
+      .from('erp_document_status_events')
+      .select('id, from_status, to_status, actor, note, created_at')
+      .eq('document_id', documentId)
+      .order('created_at', { ascending: true }),
+    client.from('stock_movements').select('id').eq('document_id', documentId).limit(1),
   ]);
 
   const items: ErpDocumentItem[] = (itemRows ?? []).map((row) => ({
@@ -1507,6 +1528,7 @@ export async function getDocument(documentId: string): Promise<DocumentDetail | 
     description: row.description,
     gradeOrSpec: row.grade_or_spec,
     hsn: row.hsn,
+    stockItemId: row.stock_item_id ?? null,
     quantity: num(row.quantity),
     uom: row.uom,
     ratePerUnit: num(row.rate_per_unit),
@@ -1563,8 +1585,17 @@ export async function getDocument(documentId: string): Promise<DocumentDetail | 
     },
     items,
     ledger,
+    events: (eventRows ?? []).map((row) => ({
+      id: row.id,
+      fromStatus: row.from_status,
+      toStatus: row.to_status,
+      actor: row.actor,
+      note: row.note,
+      createdAt: row.created_at,
+    })),
     creditNotesInr: sumType('CREDIT_NOTE'),
     debitNotesInr: sumType('DEBIT_NOTE'),
+    received: (movementRows ?? []).length > 0,
   };
 }
 
@@ -1728,4 +1759,204 @@ export async function postAdjustmentNote(
   }
 
   return { ok: true, data: { voucherRef: ref, posted: posted.data?.posted ?? 0, notes } };
+}
+
+/* ==========================================================================
+ * Goods receipt against a purchase order
+ * ========================================================================== */
+
+export interface ReceivePurchaseOrderLine {
+  documentItemId: string;
+  /** How much of this line actually arrived. */
+  quantity: number;
+}
+
+export interface ReceivePurchaseOrderInput {
+  documentId: string;
+  /** Omit to receive every line in full. */
+  lines?: ReceivePurchaseOrderLine[];
+  /**
+   * Book the balanced PURCHASE voucher as well. Defaults to true; skipped
+   * automatically when the document already has a PURCHASE voucher, so the
+   * payable can never be counted twice.
+   */
+  postLedger?: boolean;
+  entryDate?: string | null;
+}
+
+export interface ReceivePurchaseOrderResult {
+  received: { documentItemId: string; sku: string; quantity: number; balanceAfter: number | null }[];
+  /** Lines that carry no stock item, so there is nothing to move. */
+  skipped: string[];
+  /** Still outstanding per line after this receipt. */
+  outstanding: { description: string; quantity: number; uom: string }[];
+  receiptValueInr: number;
+  ledgerPosted: number;
+  ledgerRef: string | null;
+  notes: string[];
+}
+
+/**
+ * Receive a purchase order into stock: an `IN` movement per line (append-only,
+ * and the trigger keeps `stock_items.quantity` in step), plus an optional
+ * balanced PURCHASE voucher so stock and the vendor payable move together.
+ *
+ * Guards, because a goods receipt is the easiest place to double-count:
+ *   * only a `PURCHASE_ORDER` can be received;
+ *   * it must have been issued (not DRAFT) and not cancelled;
+ *   * a document that already has a movement against it is refused outright, so
+ *     a double-click cannot receive the same goods twice;
+ *   * the voucher is only posted when the document has none yet.
+ *
+ * Nothing is ever edited: a mistake is corrected with an opposite movement (or
+ * a credit/debit note), never by rewriting the receipt.
+ */
+export async function receivePurchaseOrder(
+  input: ReceivePurchaseOrderInput
+): Promise<Result<ReceivePurchaseOrderResult>> {
+  const merchant = await bootstrapMerchant();
+  if (!merchant.ok || !merchant.data) return { ok: false, error: merchant.error ?? 'No tenant.' };
+  if (!input.documentId) return { ok: false, error: 'Missing document.' };
+
+  const detail = await getDocument(input.documentId);
+  if (!detail) return { ok: false, error: 'That document is not in your trade desk.' };
+
+  const doc = detail.document;
+  if (doc.docType !== 'PURCHASE_ORDER') {
+    return { ok: false, error: 'Only a purchase order can be received into stock.' };
+  }
+  if (doc.status === 'DRAFT') {
+    return { ok: false, error: 'Issue the purchase order before receiving against it.' };
+  }
+  if (doc.status === 'CANCELLED') {
+    return { ok: false, error: 'A cancelled purchase order cannot be received.' };
+  }
+  if (detail.received) {
+    return { ok: false, error: 'This purchase order has already been received into stock. Post a correcting movement instead.' };
+  }
+
+  const overrides = new Map((input.lines ?? []).map((l) => [l.documentItemId, num(l.quantity)]));
+  const notes: string[] = [];
+  const skipped: string[] = [];
+  const outstanding: ReceivePurchaseOrderResult['outstanding'] = [];
+
+  // What is actually arriving, line by line.
+  const plan: { item: ErpDocumentItem; quantity: number }[] = [];
+  for (const item of detail.items) {
+    const wanted = overrides.has(item.id) ? overrides.get(item.id)! : item.quantity;
+    const qty = round2(Math.min(Math.max(wanted, 0), item.quantity));
+    if (qty <= 0) {
+      outstanding.push({ description: item.description, quantity: item.quantity, uom: item.uom });
+      continue;
+    }
+    if (!item.stockItemId) {
+      skipped.push(item.description);
+      continue;
+    }
+    plan.push({ item, quantity: qty });
+    const left = round2(item.quantity - qty);
+    if (left > 0) outstanding.push({ description: item.description, quantity: left, uom: item.uom });
+  }
+
+  if (plan.length === 0) {
+    return {
+      ok: false,
+      error: skipped.length
+        ? 'None of the lines on this purchase order are linked to a stock item, so there is nothing to receive.'
+        : 'Nothing to receive: every line was zero.',
+    };
+  }
+
+  // --- 1. Stock IN, one movement per line. ---------------------------------
+  const received: ReceivePurchaseOrderResult['received'] = [];
+  const stock = await listStockItems();
+  const byId = new Map(stock.map((s) => [s.id, s]));
+
+  for (const { item, quantity } of plan) {
+    const moved = await postStockMovement({
+      stockItemId: item.stockItemId!,
+      movementType: 'IN',
+      quantityDelta: quantity,
+      documentId: doc.id,
+      reason: `GRN ${doc.docNumber}`,
+    });
+    if (!moved.ok) {
+      return {
+        ok: false,
+        error: `Stock receipt failed after ${received.length} line(s): ${moved.error} Post a correcting movement rather than editing.`,
+      };
+    }
+    received.push({
+      documentItemId: item.id,
+      sku: byId.get(item.stockItemId!)?.sku ?? '',
+      quantity,
+      balanceAfter: moved.data?.balanceAfter ?? null,
+    });
+  }
+
+  // --- 2. The purchase voucher, valued at what actually arrived. -----------
+  // Line totals are stored for the full line quantity, so a partial receipt is
+  // valued pro-rata rather than re-priced.
+  const receiptValueInr = round2(
+    plan.reduce((s, { item, quantity }) => {
+      if (item.quantity <= 0) return s + item.lineTotalInr;
+      return s + (item.lineTotalInr * quantity) / item.quantity;
+    }, 0)
+  );
+
+  let ledgerPosted = 0;
+  let ledgerRef: string | null = null;
+  const alreadyBooked = detail.ledger.some((l) => l.voucherType === 'PURCHASE');
+
+  if (input.postLedger === false) {
+    notes.push('No purchase voucher was booked — remember to record the payable.');
+  } else if (alreadyBooked) {
+    notes.push('A purchase voucher already exists for this purchase order, so none was added.');
+  } else if (receiptValueInr > 0) {
+    ledgerRef = `GRN-${doc.docNumber}`;
+    const posted = await postLedgerEntries({
+      voucherType: 'PURCHASE',
+      voucherRef: ledgerRef,
+      documentId: doc.id,
+      entryDate: input.entryDate || doc.docDate,
+      narration: `${ledgerRef} — ${doc.partyName ?? 'vendor'}`,
+      lines: [
+        {
+          accountType: 'purchase',
+          partyName: doc.partyName,
+          debitInr: receiptValueInr,
+          narration: 'Goods received',
+        },
+        {
+          accountType: 'vendor',
+          partyId: doc.vendorId,
+          partyName: doc.partyName,
+          creditInr: receiptValueInr,
+          narration: 'Payable',
+        },
+      ],
+    });
+    if (!posted.ok) {
+      return {
+        ok: false,
+        error: `Stock was received, but the purchase voucher failed: ${posted.error} Post a correcting voucher rather than editing.`,
+      };
+    }
+    ledgerPosted = posted.data?.posted ?? 0;
+  }
+
+  if (skipped.length) {
+    notes.push(`Not received (no stock item linked): ${skipped.join(', ')}.`);
+  }
+  if (outstanding.length) {
+    notes.push('This is a partial receipt — the rest is still outstanding.');
+  }
+  if (outstanding.length === 0 && ledgerPosted > 0) {
+    notes.push('Fully received. Consider marking the purchase order PAID once the vendor is settled.');
+  }
+
+  return {
+    ok: true,
+    data: { received, skipped, outstanding, receiptValueInr, ledgerPosted, ledgerRef, notes },
+  };
 }

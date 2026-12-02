@@ -974,6 +974,25 @@ export interface Database {
         Update: Partial<Database['public']['Tables']['ledger_entries']['Insert']>;
         Relationships: [];
       };
+      erp_document_status_events: {
+        Row: {
+          id: string;
+          document_id: string;
+          merchant_id: string;
+          from_status: string | null;
+          to_status: string;
+          actor: string | null;
+          note: string | null;
+          created_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['erp_document_status_events']['Row']> & {
+          document_id: string;
+          merchant_id: string;
+          to_status: string;
+        };
+        Update: Partial<Database['public']['Tables']['erp_document_status_events']['Insert']>;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {

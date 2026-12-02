@@ -18,6 +18,7 @@ import {
   postPaymentAction,
   postReceiptAction,
   postStockMovementAction,
+  receivePurchaseOrderAction,
   removeMemberAction,
   updateDocumentStatusAction,
   updateMemberRoleAction,
@@ -32,6 +33,7 @@ import type {
   ErpCustomer,
   ErpDocument,
   ErpDocumentItem,
+  ErpDocumentStatusEvent,
   ErpMember,
   ErpSnapshot,
   ErpStockItem,
@@ -46,6 +48,8 @@ import type {
   MerchantSettingsInput,
   MovementType,
   PartyStatement,
+  ReceivePurchaseOrderInput,
+  ReceivePurchaseOrderResult,
   Result,
 } from '@/services/erpService';
 
@@ -72,6 +76,7 @@ export type {
   ErpCustomer,
   ErpDocument,
   ErpDocumentItem,
+  ErpDocumentStatusEvent,
   ErpMember,
   ErpSnapshot,
   ErpStockItem,
@@ -86,6 +91,8 @@ export type {
   MerchantSettingsInput,
   MovementType,
   PartyStatement,
+  ReceivePurchaseOrderInput,
+  ReceivePurchaseOrderResult,
   Result,
 };
 
@@ -184,6 +191,16 @@ export async function postAdjustmentNote(
   input: AdjustmentNoteInput
 ): Promise<Result<{ voucherRef: string; posted: number; notes: string[] }>> {
   return postAdjustmentNoteAction(input);
+}
+
+/**
+ * Receive a purchase order into stock (IN movements + optional balanced
+ * PURCHASE voucher), scoped to the caller's own tenant.
+ */
+export async function receivePurchaseOrder(
+  input: ReceivePurchaseOrderInput
+): Promise<Result<ReceivePurchaseOrderResult>> {
+  return receivePurchaseOrderAction(input);
 }
 
 export async function addCustomer(input: {
