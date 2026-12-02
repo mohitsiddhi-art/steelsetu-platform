@@ -761,6 +761,10 @@ export interface Database {
         Args: { p_token: string; p_action: string; p_note?: string | null };
         Returns: Json;
       };
+      place_order_from_quote: {
+        Args: { p_token: string; p_note?: string | null };
+        Returns: Json;
+      };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;

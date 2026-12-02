@@ -102,6 +102,19 @@ export interface RespondResult {
   quoteRef?: string;
 }
 
+/** A priced line as shown in the buyer's comparison view. */
+export interface MyQuoteItem {
+  position: number;
+  productName: string;
+  sku: string | null;
+  grade: string | null;
+  sizeMm: number | null;
+  quantityTons: number | null;
+  ratePerTonInr: number | null;
+  lineTotalInr: number | null;
+  leadTimeDays: number | null;
+}
+
 /** Buyer-facing quote as shown in their own dashboard (owner RLS). */
 export interface MyQuote {
   id: string;
@@ -117,6 +130,7 @@ export interface MyQuote {
   totalInr: number | null;
   validUntil: string | null;
   issuedAt: string;
+  items: MyQuoteItem[];
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -295,7 +309,40 @@ export async function getMyQuotes(): Promise<MyQuote[]> {
     return [];
   }
 
-  return (data ?? []).map((row) => ({
+  const rows = data ?? [];
+
+  // Line items for the buyer's own quotes (owner RLS on quote_items resolves
+  // through the parent quote).
+  const itemsByQuote = new Map<string, MyQuoteItem[]>();
+  if (rows.length > 0) {
+    const { data: itemRows, error: itemError } = await client
+      .from('quote_items')
+      .select('*')
+      .in('quote_id', rows.map((r) => r.id))
+      .order('position', { ascending: true });
+
+    if (itemError) {
+      console.error('[quoteService] getMyQuotes items failed:', itemError.message);
+    } else {
+      for (const item of itemRows ?? []) {
+        const list = itemsByQuote.get(item.quote_id) ?? [];
+        list.push({
+          position: item.position,
+          productName: item.product_name,
+          sku: item.sku,
+          grade: item.grade,
+          sizeMm: item.size_mm,
+          quantityTons: item.quantity_tons,
+          ratePerTonInr: item.rate_per_ton_inr,
+          lineTotalInr: item.line_total_inr,
+          leadTimeDays: item.lead_time_days,
+        });
+        itemsByQuote.set(item.quote_id, list);
+      }
+    }
+  }
+
+  return rows.map((row) => ({
     id: row.id,
     quoteRef: row.quote_ref,
     token: row.token,
@@ -309,5 +356,6 @@ export async function getMyQuotes(): Promise<MyQuote[]> {
     totalInr: row.total_inr,
     validUntil: row.valid_until,
     issuedAt: row.issued_at,
+    items: itemsByQuote.get(row.id) ?? [],
   }));
 }
