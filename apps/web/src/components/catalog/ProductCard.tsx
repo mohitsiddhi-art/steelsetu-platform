@@ -6,6 +6,7 @@ import { formatInr, formatTons } from '@/lib/format';
 import { getApproxWeightPerPiece } from '@/lib/costEstimator';
 import RfqModal from '@/components/common/RfqModal';
 import WhatsAppButton from '@/components/catalog/WhatsAppButton';
+import AddToShortlistButton from '@/components/marketplace/AddToShortlistButton';
 import { useState, useTransition } from 'react';
 import {
   Bookmark,
@@ -202,6 +203,19 @@ export default function ProductCard({ product, categoryLabel }: ProductCardProps
           product={product}
           label="Chat on WhatsApp for Best Rate"
           className="mt-2.5 w-full"
+        />
+
+        <AddToShortlistButton
+          className="mt-2.5"
+          label="Add to shortlist"
+          item={{
+            id: product.id,
+            kind: 'product',
+            name: product.name,
+            meta: product.sku,
+            href: `/products/${product.id}`,
+            pricePerTonInr: product.pricePerTonInr,
+          }}
         />
       </article>
 

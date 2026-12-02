@@ -9,6 +9,8 @@ import {
   getProducts,
   getCatalogStats,
 } from '@/services/catalogService';
+import RequirementMatcher from '@/components/marketplace/RequirementMatcher';
+import ShortlistDrawer from '@/components/marketplace/ShortlistDrawer';
 import { CatalogSort, SteelCategory } from '@/types/steel';
 import { formatInr, formatTons } from '@/lib/format';
 import { Boxes, IndianRupee, Layers, Package } from 'lucide-react';
@@ -60,9 +62,10 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
     ? (sortParam as CatalogSort)
     : 'name_asc';
 
-  const [products, stats] = await Promise.all([
+  const [products, stats, allProducts] = await Promise.all([
     getProducts({ category, brand, search: searchParam, sort }),
     getCatalogStats(),
+    getProducts({}),
   ]);
 
   const categoryLabel = (code: string) =>
@@ -123,6 +126,19 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
           />
         </section>
 
+        {/* Natural-language requirement matcher — ranks the catalogue against a
+            spoken requirement, with steel-math weight and the reasoning shown. */}
+        <section
+          aria-label="Requirement Matcher"
+          className="rounded-2xl border border-slate-800 bg-slate-900/40 p-5"
+        >
+          <RequirementMatcher
+            products={allProducts}
+            heading="Not sure of the SKU? Describe the job."
+            subheading="Type the requirement in plain language — we extract category, grade, size, quantity and hub and rank the closest lines. Indicative rates only."
+          />
+        </section>
+
         {/* Filters + grid */}
         <section className="space-y-6">
           <Suspense fallback={<div className="h-24 animate-pulse rounded-lg bg-slate-900/50" />}>
@@ -161,6 +177,8 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
           )}
         </section>
       </main>
+
+      <ShortlistDrawer />
 
       <footer className="border-t border-slate-800 py-6">
         <div className="mx-auto max-w-7xl px-6 text-center text-[11px] text-slate-600">

@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { connection } from 'next/server';
 import MarketingHeader from '@/components/layout/MarketingHeader';
 import SiteFooter from '@/components/layout/SiteFooter';
 import MegaSearch from '@/components/marketing/MegaSearch';
@@ -10,8 +11,10 @@ import MandiBulletin from '@/components/marketing/MandiBulletin';
 import MetricsSection from '@/components/marketing/MetricsSection';
 import TestimonialsCarousel from '@/components/marketing/TestimonialsCarousel';
 import FinalCta from '@/components/marketing/FinalCta';
-import { getFeaturedProducts } from '@/services/catalogService';
-import { getFeaturedBrands, getMarketRates } from '@/services/platformService';
+import { getFeaturedProducts, getProducts } from '@/services/catalogService';
+import { getFeaturedBrands, getMarketRates, getSuppliers } from '@/services/platformService';
+import RequirementMatcher from '@/components/marketplace/RequirementMatcher';
+import ShortlistDrawer from '@/components/marketplace/ShortlistDrawer';
 
 export const instant = false;
 
@@ -23,11 +26,25 @@ export const metadata: Metadata = {
 };
 
 export default async function HomePage() {
-  const [products, brands, rates] = await Promise.all([
+  // The homepage shows live mandi rates, featured stock and the requirement
+  // matcher's catalogue — a baked-in snapshot would be misleading, and the
+  // data fetches must not be aborted by a prerender that finishes first.
+  await connection();
+
+  const [products, brands, rates, allProducts, suppliers] = await Promise.all([
     getFeaturedProducts(),
     getFeaturedBrands(),
     getMarketRates(),
+    getProducts({}),
+    getSuppliers(),
   ]);
+
+  const matcherSuppliers = suppliers.map((s) => ({
+    slug: s.slug,
+    name: s.name,
+    supplierType: s.supplierType,
+    city: s.city,
+  }));
 
   const showcaseBrands = brands.length > 0 ? brands : [];
 
@@ -70,6 +87,16 @@ export default async function HomePage() {
 
       <main className="pt-20">
         <MegaSearch />
+
+        <section className="ss-container pb-10" aria-label="Requirement Matcher">
+          <RequirementMatcher
+            products={allProducts}
+            suppliers={matcherSuppliers}
+            heading="Tell us the steel you need — we rank the closest stock"
+            subheading="Natural language in, ranked catalogue matches out — with the reasoning and a theoretical weight shown. Indicative rates only."
+          />
+        </section>
+
         <TrustShieldBar />
         <PriceTicker rates={rates} />
         <SplitMarketplace products={products} />
@@ -80,6 +107,7 @@ export default async function HomePage() {
         <FinalCta />
       </main>
 
+      <ShortlistDrawer />
       <SiteFooter tone="dark" />
     </div>
   );

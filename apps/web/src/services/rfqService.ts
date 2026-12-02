@@ -124,8 +124,13 @@ export async function addRfq(
   const timestamp = item.timestamp ?? new Date().toISOString();
   const source = item.userId ? 'portal' : (item.source ?? 'web');
 
-  // The legacy payload — every column that existed before migration 004.
-  const legacyRow = {
+  // Every column we *want* to write. Some of them are optional additions
+  // (004's `user_id`/`source`) and `custom_specs` predates a dedicated column —
+  // the live table may not have them yet. Rather than guess which are present,
+  // we start with the full row and drop whichever column PostgREST/Postgres
+  // reports missing, then retry. This keeps the public RFQ form working in
+  // every schema state, and never silently loses data once the column exists.
+  const row: Record<string, unknown> = {
     reference_id: item.referenceId,
     buyer_name: item.buyerName,
     company_name: item.companyName,
@@ -137,50 +142,66 @@ export async function addRfq(
     custom_specs: item.customSpecs ?? null,
     status: item.status,
     created_at: timestamp,
-  };
-
-  // The owner-scoped payload. It is only accepted once migration 004 has
-  // added the two columns.
-  const ownerRow = {
-    ...legacyRow,
     source,
     user_id: item.userId ?? null,
   };
 
-  let { error } = await supabaseServer.from('rfq_inquiries').insert(ownerRow as any);
+  for (let attempt = 0; attempt <= 4; attempt++) {
+    const { error } = await supabaseServer.from('rfq_inquiries').insert(row as any);
+    if (!error) {
+      return {
+        referenceId: item.referenceId,
+        buyerName: item.buyerName,
+        companyName: item.companyName,
+        gstNumber: item.gstNumber,
+        tons: item.tons,
+        productId: item.productId,
+        productName: item.productName,
+        pincode: item.pincode,
+        customSpecs: item.customSpecs ?? null,
+        status: item.status,
+        timestamp,
+        source,
+        userId: item.userId ?? null,
+      };
+    }
 
-  // Migration 004 may not have been applied to the live database yet. The
-  // public RFQ form must keep working regardless, so fall back to the
-  // legacy payload — the request is still logged, it just cannot be linked
-  // to a buyer account until the migration lands.
-  if (error && isMissingOwnershipColumn(error)) {
-    console.warn(
-      '[rfqService] addRfq: owner columns unavailable, retrying without ownership'
-    );
-    const retry = await supabaseServer.from('rfq_inquiries').insert(legacyRow as any);
-    error = retry.error;
-  }
+    const missing = missingColumnFrom(error);
+    if (missing && Object.prototype.hasOwnProperty.call(row, missing)) {
+      console.warn(
+        `[rfqService] addRfq: "${missing}" not in the live schema, retrying without it`
+      );
+      delete row[missing];
+      continue;
+    }
 
-  if (error) {
     console.error('[rfqService] addRfq failed:', error.message);
     return null;
   }
 
-  return {
-    referenceId: item.referenceId,
-    buyerName: item.buyerName,
-    companyName: item.companyName,
-    gstNumber: item.gstNumber,
-    tons: item.tons,
-    productId: item.productId,
-    productName: item.productName,
-    pincode: item.pincode,
-    customSpecs: item.customSpecs ?? null,
-    status: item.status,
-    timestamp,
-    source,
-    userId: item.userId ?? null,
-  };
+  console.error('[rfqService] addRfq failed: too many unknown columns');
+  return null;
+}
+
+/**
+ * The column name PostgREST or Postgres says is missing, or `null`.
+ *
+ * Two shapes carry the same meaning:
+ *   - PostgREST schema cache → `PGRST204` "Could not find the 'X' column of
+ *     'rfq_inquiries' in the schema cache".
+ *   - Postgres → `42703` (undefined_column) `column "X" does not exist`.
+ */
+function missingColumnFrom(error: {
+  code?: string;
+  message?: string;
+  details?: string;
+}): string | null {
+  const text = `${error.message ?? ''} ${error.details ?? ''}`;
+  const pg = text.match(/column "([a-z0-9_]+)" does not exist/i);
+  if (pg) return pg[1];
+  const cache = text.match(/could not find the '([a-z0-9_]+)' column/i);
+  if (cache) return cache[1];
+  return null;
 }
 
 /**
