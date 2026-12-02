@@ -3,6 +3,7 @@ import MarketingHeader from '@/components/layout/MarketingHeader';
 import SiteFooter from '@/components/layout/SiteFooter';
 import OpenComplaintButton from '@/components/trust/OpenComplaintButton';
 import TrustScoreboard from '@/components/trust/TrustScoreboard';
+import QualityClaimDesk from '@/components/trust/QualityClaimDesk';
 
 export const metadata: Metadata = {
   title: 'Steel Quality & Trust | Steelsetu',
@@ -25,6 +26,8 @@ export default function TrustPage() {
           </p>
 
           <TrustScoreboard />
+
+          <QualityClaimDesk />
 
           <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 mt-12">
             <h2 className="text-xl font-bold text-white mb-4">
