@@ -24,11 +24,18 @@ import {
   addCustomer,
   addStockItem,
   addVendor,
+  inviteMember,
   issueDocument,
   loadCrmSnapshot,
   loadMembers,
+  loadPartyStatement,
   peekDocumentNumber,
+  postPayment,
+  postReceipt,
   postStockMovement,
+  removeMember,
+  updateMemberRole,
+  updateMerchantSettings,
   type DocumentType,
   type ErpCustomer,
   type ErpDocument,
@@ -37,7 +44,13 @@ import {
   type ErpStockItem,
   type ErpVendor,
   type IssueDocumentResult,
+  type MerchantRole,
+  type MerchantSettingsInput,
+  type PartyStatement,
 } from '@/services/crmService';
+
+/** The roles the database accepts (`merchant_members_role_check`). */
+const ROLES = ['owner', 'accountant', 'staff', 'viewer'] as const;
 
 /**
  * Trade-desk ERP desk — Module 3.
@@ -255,6 +268,7 @@ export default function TradeDeskCrmClient({ initialRfqs }: { initialRfqs: unkno
 
       {tab === 'khata' && (
         <KhataTab
+          customers={snapshot.customers}
           khata={khata}
           vendors={snapshot.vendors}
           ledger={snapshot.ledger.slice(0, 60)}
@@ -262,6 +276,13 @@ export default function TradeDeskCrmClient({ initialRfqs }: { initialRfqs: unkno
           onAddCustomer={(input) =>
             run('Add party', () => addCustomer(input), (c) => `Party “${c.name}” added to your khata.`)
           }
+          onReceipt={(input) =>
+            run('Post receipt', () => postReceipt(input), (r) => `Receipt ${r.voucherRef} posted.`)
+          }
+          onPayment={(input) =>
+            run('Post payment', () => postPayment(input), (r) => `Payment ${r.voucherRef} posted.`)
+          }
+          loadStatement={loadPartyStatement}
         />
       )}
 
@@ -307,6 +328,31 @@ export default function TradeDeskCrmClient({ initialRfqs }: { initialRfqs: unkno
           vendors={snapshot.vendors}
           busy={busy}
           onAddVendor={(input) => run('Add vendor', () => addVendor(input), (v) => `${v.name} added as a vendor.`)}
+          onSaveSettings={(input) =>
+            run('Save settings', () => updateMerchantSettings(input), (m) => `Saved. Documents will use prefix ${m.invoicePrefix}.`)
+          }
+          onInvite={(input) =>
+            run('Invite teammate', () => inviteMember(input), (r) => {
+              switch (r.status) {
+                case 'added':
+                  return 'Teammate added to your tenant.';
+                case 'already_member':
+                  return 'That account is already in your team.';
+                case 'no_account':
+                  return 'No Steelsetu account uses that email yet — ask them to sign up first, then invite again.';
+                case 'not_owner':
+                  return 'Only the merchant owner can invite teammates.';
+                case 'invalid_email':
+                  return 'That email address does not look right.';
+                default:
+                  return 'Invite could not be completed.';
+              }
+            })
+          }
+          onRoleChange={(input) =>
+            run('Change role', () => updateMemberRole(input), () => `Role updated to ${input.role}.`)
+          }
+          onRemove={(input) => run('Remove member', () => removeMember(input), () => 'Removed from your tenant.')}
         />
       )}
     </div>
@@ -388,12 +434,17 @@ function PipelineTab({
 /* --------------------------------------------------------------------- khata */
 
 function KhataTab({
+  customers,
   khata,
   vendors,
   ledger,
   busy,
   onAddCustomer,
+  onReceipt,
+  onPayment,
+  loadStatement,
 }: {
+  customers: ErpCustomer[];
   khata: ErpCustomer[];
   vendors: ErpVendor[];
   ledger: ErpSnapshot['ledger'];
@@ -405,8 +456,47 @@ function KhataTab({
     phone?: string;
     city?: string;
   }) => Promise<unknown>;
+  onReceipt: (input: {
+    partyId: string;
+    amountInr: number;
+    mode: 'cash' | 'bank';
+    reference?: string;
+  }) => Promise<unknown>;
+  onPayment: (input: {
+    partyId: string;
+    amountInr: number;
+    mode: 'cash' | 'bank';
+    reference?: string;
+  }) => Promise<unknown>;
+  loadStatement: (partyId: string) => Promise<PartyStatement | null>;
 }) {
   const [form, setForm] = useState({ name: '', companyName: '', gstin: '', phone: '', city: '' });
+  const [voucher, setVoucher] = useState({
+    direction: 'receipt' as 'receipt' | 'payment',
+    partyId: '',
+    amount: '',
+    mode: 'bank' as 'cash' | 'bank',
+    reference: '',
+  });
+  const [statement, setStatement] = useState<PartyStatement | null>(null);
+  const [statementFor, setStatementFor] = useState('');
+  const [statementBusy, setStatementBusy] = useState(false);
+
+  async function openStatement(partyId: string) {
+    setStatementFor(partyId);
+    if (!partyId) {
+      setStatement(null);
+      return;
+    }
+    setStatementBusy(true);
+    try {
+      setStatement(await loadStatement(partyId));
+    } finally {
+      setStatementBusy(false);
+    }
+  }
+
+  const voucherParties = voucher.direction === 'receipt' ? customers : vendors;
 
   return (
     <div className="space-y-6">
@@ -417,17 +507,31 @@ function KhataTab({
             <p className="mt-2 text-xs text-slate-500">No outstanding balance with any party yet.</p>
           ) : (
             <ul className="mt-3 divide-y divide-slate-800/70">
-              {khata.map((c) => (
-                <li key={c.id} className="flex items-center justify-between py-2.5 text-xs">
-                  <span className="text-slate-300">
-                    {c.name}
-                    {c.companyName ? <span className="text-slate-500"> · {c.companyName}</span> : null}
-                  </span>
-                  <span className={`font-mono ${c.pendingBalanceInr > 0 ? 'text-amber-300' : 'text-emerald-300'}`}>
-                    {inr(c.pendingBalanceInr)}
-                  </span>
-                </li>
-              ))}
+              {khata.map((c) => {
+                const overLimit = c.creditLimitInr > 0 && c.pendingBalanceInr > c.creditLimitInr;
+                return (
+                  <li key={c.id} className="py-2.5 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-300">
+                        {c.name}
+                        {c.companyName ? <span className="text-slate-500"> · {c.companyName}</span> : null}
+                      </span>
+                      <span className={`font-mono ${c.pendingBalanceInr > 0 ? 'text-amber-300' : 'text-emerald-300'}`}>
+                        {inr(c.pendingBalanceInr)}
+                      </span>
+                    </div>
+                    {overLimit && (
+                      <p className="mt-1 flex items-center gap-1 text-[10px] font-medium text-red-400">
+                        <AlertTriangle size={10} /> Over credit limit of {inr(c.creditLimitInr)} by{' '}
+                        {inr(c.pendingBalanceInr - c.creditLimitInr)}
+                      </p>
+                    )}
+                    {c.creditLimitInr <= 0 && (
+                      <p className="mt-1 text-[10px] text-slate-500">No credit limit set</p>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
@@ -485,6 +589,170 @@ function KhataTab({
             </button>
           </div>
         </form>
+      </section>
+
+      <section className="grid gap-4 lg:grid-cols-2">
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+          <h2 className="flex items-center gap-2 text-sm font-bold text-white">
+            <BadgeIndianRupee size={14} className="text-emerald-400" /> Receipt / payment voucher
+          </h2>
+          <p className="mt-1 text-[10px] text-slate-500">
+            Each voucher is a balanced double entry appended to the ledger — nothing is ever overwritten.
+          </p>
+          <form
+            className="mt-3 space-y-3"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!voucher.partyId || num(voucher.amount) <= 0 || busy) return;
+              const payload = {
+                partyId: voucher.partyId,
+                amountInr: num(voucher.amount),
+                mode: voucher.mode,
+                reference: voucher.reference || undefined,
+              };
+              await (voucher.direction === 'receipt' ? onReceipt(payload) : onPayment(payload));
+              setVoucher({ ...voucher, partyId: '', amount: '', reference: '' });
+            }}
+          >
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-xs">
+                <span className="mb-1 block text-slate-400">Direction</span>
+                <select
+                  value={voucher.direction}
+                  onChange={(e) =>
+                    setVoucher({ ...voucher, direction: e.target.value as 'receipt' | 'payment', partyId: '' })
+                  }
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white outline-none focus:border-blue-500"
+                >
+                  <option value="receipt">Receipt — money in from a customer</option>
+                  <option value="payment">Payment — money out to a vendor</option>
+                </select>
+              </label>
+              <label className="text-xs">
+                <span className="mb-1 block text-slate-400">Party</span>
+                <select
+                  value={voucher.partyId}
+                  onChange={(e) => setVoucher({ ...voucher, partyId: e.target.value })}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white outline-none focus:border-blue-500"
+                >
+                  <option value="">— pick a party —</option>
+                  {voucherParties.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <Field
+                label="Amount ₹"
+                value={voucher.amount}
+                onChange={(v) => setVoucher({ ...voucher, amount: v })}
+                numeric
+              />
+              <label className="text-xs">
+                <span className="mb-1 block text-slate-400">Money moved</span>
+                <select
+                  value={voucher.mode}
+                  onChange={(e) => setVoucher({ ...voucher, mode: e.target.value as 'cash' | 'bank' })}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white outline-none focus:border-blue-500"
+                >
+                  <option value="bank">Bank</option>
+                  <option value="cash">Cash in hand</option>
+                </select>
+              </label>
+              <Field
+                label="Reference (optional)"
+                value={voucher.reference}
+                onChange={(v) => setVoucher({ ...voucher, reference: v })}
+                placeholder="e.g. UTR / cheque no."
+                className="sm:col-span-2"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={busy || !voucher.partyId || num(voucher.amount) <= 0}
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+            >
+              {busy ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />}
+              {voucher.direction === 'receipt' ? 'Post receipt' : 'Post payment'}
+            </button>
+          </form>
+        </div>
+
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+          <h2 className="text-sm font-bold text-white">Party statement</h2>
+          <label className="mt-3 block text-xs">
+            <span className="mb-1 block text-slate-400">Customer or vendor</span>
+            <select
+              value={statementFor}
+              onChange={(e) => void openStatement(e.target.value)}
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white outline-none focus:border-blue-500"
+            >
+              <option value="">— pick a party —</option>
+              <optgroup label="Customers">
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Vendors">
+                {vendors.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name}
+                  </option>
+                ))}
+              </optgroup>
+            </select>
+          </label>
+
+          {statementBusy && <Loader2 size={14} className="mt-3 animate-spin text-slate-500" />}
+
+          {statement && !statementBusy && (
+            <div className="mt-3 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-300">{statement.partyName ?? 'Party'}</span>
+                <span className="font-mono text-slate-400">
+                  Closing {inr(statement.closingBalanceInr)}
+                </span>
+              </div>
+              <p className="mt-1 text-[10px] text-slate-500">
+                {statement.kind === 'vendor'
+                  ? 'Positive closing = you owe the vendor.'
+                  : 'Positive closing = the customer owes you.'}{' '}
+                Opening {inr(statement.openingBalanceInr)} · entries {statement.rows.length}
+              </p>
+              {statement.rows.length > 0 && (
+                <div className="mt-2 max-h-56 overflow-y-auto rounded-xl border border-slate-800">
+                  <table className="w-full text-left text-[11px] text-slate-300">
+                    <thead className="bg-slate-950 text-[10px] uppercase text-slate-500">
+                      <tr>
+                        <th className="px-2 py-1.5">Date</th>
+                        <th className="px-2 py-1.5">Voucher</th>
+                        <th className="px-2 py-1.5 text-right">Dr</th>
+                        <th className="px-2 py-1.5 text-right">Cr</th>
+                        <th className="px-2 py-1.5 text-right">Balance</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      {statement.rows.map((r) => (
+                        <tr key={r.id}>
+                          <td className="px-2 py-1.5 font-mono text-slate-500">{r.entryDate}</td>
+                          <td className="px-2 py-1.5">
+                            <span className="font-mono text-[10px] text-slate-400">{r.voucherRef ?? r.voucherType}</span>
+                          </td>
+                          <td className="px-2 py-1.5 text-right font-mono">{r.debitInr ? inr(r.debitInr) : '—'}</td>
+                          <td className="px-2 py-1.5 text-right font-mono">{r.creditInr ? inr(r.creditInr) : '—'}</td>
+                          <td className="px-2 py-1.5 text-right font-mono text-slate-200">{inr(r.balanceInr)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </section>
 
       <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
@@ -727,6 +995,9 @@ function DocumentsTab({
               <input type="checkbox" checked={isInterstate} onChange={(e) => setIsInterstate(e.target.checked)} />
               Interstate (IGST instead of CGST + SGST)
             </label>
+            <div className="sm:col-span-2 lg:col-span-3">
+              <CreditLimitWarning party={customers.find((c) => c.id === partyId)} />
+            </div>
           </div>
         )}
 
@@ -1167,6 +1438,10 @@ function SettingsTab({
   vendors,
   busy,
   onAddVendor,
+  onSaveSettings,
+  onInvite,
+  onRoleChange,
+  onRemove,
 }: {
   merchant: ErpSnapshot['merchant'];
   members: ErpMember[];
@@ -1180,8 +1455,47 @@ function SettingsTab({
     gstin?: string;
     phone?: string;
   }) => Promise<unknown>;
+  onSaveSettings: (input: MerchantSettingsInput) => Promise<unknown>;
+  onInvite: (input: { email: string; role: MerchantRole }) => Promise<unknown>;
+  onRoleChange: (input: { memberId: string; role: MerchantRole }) => Promise<unknown>;
+  onRemove: (input: { memberId: string }) => Promise<unknown>;
 }) {
   const [form, setForm] = useState({ name: '', millName: '', category: '', city: '', gstin: '', phone: '' });
+  const [profile, setProfile] = useState({
+    legalName: '',
+    brandName: '',
+    gstin: '',
+    pan: '',
+    phone: '',
+    email: '',
+    address: '',
+    city: '',
+    state: '',
+    pincode: '',
+    invoicePrefix: 'SS',
+    defaultGstPct: '18',
+  });
+  const [invite, setInvite] = useState({ email: '', role: 'staff' as MerchantRole });
+
+  // Seed the form from the tenant once it arrives (and after every save, since
+  // `run()` refreshes the snapshot).
+  useEffect(() => {
+    if (!merchant) return;
+    setProfile({
+      legalName: merchant.legalName ?? '',
+      brandName: merchant.brandName ?? '',
+      gstin: merchant.gstin ?? '',
+      pan: merchant.pan ?? '',
+      phone: merchant.phone ?? '',
+      email: merchant.email ?? '',
+      address: merchant.address ?? '',
+      city: merchant.city ?? '',
+      state: merchant.state ?? '',
+      pincode: merchant.pincode ?? '',
+      invoicePrefix: merchant.invoicePrefix ?? 'SS',
+      defaultGstPct: String(merchant.defaultGstPct ?? 18),
+    });
+  }, [merchant]);
 
   return (
     <div className="space-y-6">
@@ -1190,45 +1504,172 @@ function SettingsTab({
         {!merchant ? (
           <p className="mt-2 text-xs text-slate-500">No tenant yet — it is created on first use.</p>
         ) : (
-          <dl className="mt-3 grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
-            <Info label="Legal name" value={merchant.legalName} />
-            <Info label="Brand" value={merchant.brandName ?? '—'} />
-            <Info label="GSTIN" value={merchant.gstin ?? '—'} mono />
-            <Info label="PAN" value={merchant.pan ?? '—'} mono />
-            <Info label="Phone" value={merchant.phone ?? '—'} />
-            <Info label="Email" value={merchant.email ?? '—'} />
-            <Info label="City" value={merchant.city ?? '—'} />
-            <Info label="State" value={merchant.state ?? '—'} />
-            <Info label="Pincode" value={merchant.pincode ?? '—'} mono />
-            <Info label="Invoice prefix" value={merchant.invoicePrefix} mono />
-            <Info label="Default GST" value={`${merchant.defaultGstPct}%`} />
-          </dl>
+          <form
+            className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (busy || !profile.legalName.trim()) return;
+              await onSaveSettings({
+                legalName: profile.legalName,
+                brandName: profile.brandName || null,
+                gstin: profile.gstin || null,
+                pan: profile.pan || null,
+                phone: profile.phone || null,
+                email: profile.email || null,
+                address: profile.address || null,
+                city: profile.city || null,
+                state: profile.state || null,
+                pincode: profile.pincode || null,
+                invoicePrefix: profile.invoicePrefix,
+                defaultGstPct: Number(profile.defaultGstPct),
+              });
+            }}
+          >
+            <Field
+              label="Business name"
+              value={profile.legalName}
+              onChange={(v) => setProfile({ ...profile, legalName: v })}
+              placeholder="e.g. Singhi Enterprises"
+            />
+            <Field
+              label="Brand (optional)"
+              value={profile.brandName}
+              onChange={(v) => setProfile({ ...profile, brandName: v })}
+              placeholder="e.g. Singhi Steel"
+            />
+            <Field label="GSTIN" value={profile.gstin} onChange={(v) => setProfile({ ...profile, gstin: v })} placeholder="15 characters" />
+            <Field label="PAN" value={profile.pan} onChange={(v) => setProfile({ ...profile, pan: v })} placeholder="10 characters" />
+            <Field label="Phone" value={profile.phone} onChange={(v) => setProfile({ ...profile, phone: v })} placeholder="+91 …" />
+            <Field label="Email" value={profile.email} onChange={(v) => setProfile({ ...profile, email: v })} placeholder="accounts@…" />
+            <Field
+              label="Address"
+              value={profile.address}
+              onChange={(v) => setProfile({ ...profile, address: v })}
+              placeholder="Street / area"
+              className="sm:col-span-2 lg:col-span-3"
+            />
+            <Field label="City" value={profile.city} onChange={(v) => setProfile({ ...profile, city: v })} placeholder="e.g. Kolkata" />
+            <Field label="State" value={profile.state} onChange={(v) => setProfile({ ...profile, state: v })} placeholder="e.g. West Bengal" />
+            <Field label="Pincode" value={profile.pincode} onChange={(v) => setProfile({ ...profile, pincode: v })} placeholder="6 digits" />
+            <Field
+              label="Invoice prefix"
+              value={profile.invoicePrefix}
+              onChange={(v) => setProfile({ ...profile, invoicePrefix: v })}
+              placeholder="e.g. SS"
+            />
+            <Field
+              label="Default GST %"
+              value={profile.defaultGstPct}
+              onChange={(v) => setProfile({ ...profile, defaultGstPct: v })}
+              numeric
+            />
+            <div className="flex items-end">
+              <button
+                type="submit"
+                disabled={busy || !profile.legalName.trim()}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+              >
+                {busy ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />} Save settings
+              </button>
+            </div>
+          </form>
         )}
         <p className="mt-3 text-[10px] text-slate-500">
-          These details feed the bill generator — the sender is never hardcoded into the app.
+          Scoped to your own tenant — the database’s update policy is owner-only, so a teammate’s save is refused. These
+          details feed the bill generator; the sender is never hardcoded into the app.
         </p>
       </section>
 
       <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
-        <h2 className="text-sm font-bold text-white">Team &amp; access</h2>
+        <h2 className="flex items-center gap-2 text-sm font-bold text-white">
+          <Users size={14} className="text-blue-400" /> Team &amp; access
+        </h2>
+
         {members.length === 0 ? (
           <p className="mt-2 text-xs text-slate-500">No members yet.</p>
         ) : (
           <ul className="mt-3 divide-y divide-slate-800/70">
             {members.map((m) => (
-              <li key={m.userId} className="flex items-center justify-between py-2.5 text-xs">
+              <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
                 <span className="font-mono text-[11px] text-slate-400">
                   {m.userId.slice(0, 8)}…{m.userId.slice(-4)}
                 </span>
-                <span className="rounded-full border border-slate-700 px-2 py-0.5 font-mono text-[10px] text-slate-300">
-                  {m.role.toUpperCase()}
+                <span className="text-[10px] text-slate-500">
+                  added {new Date(m.createdAt).toLocaleDateString('en-IN')}
                 </span>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={m.role}
+                    disabled={busy}
+                    onChange={(e) => void onRoleChange({ memberId: m.id, role: e.target.value as MerchantRole })}
+                    className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-white outline-none focus:border-blue-500 disabled:opacity-50"
+                  >
+                    {ROLES.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void onRemove({ memberId: m.id })}
+                    className="inline-flex items-center gap-1 rounded-lg border border-red-900 px-2 py-1 text-[11px] text-red-400 hover:border-red-600 hover:text-red-300 disabled:opacity-40"
+                    title="Remove from this tenant"
+                  >
+                    <Trash2 size={11} /> Remove
+                  </button>
+                </div>
               </li>
             ))}
           </ul>
         )}
-        <p className="mt-2 text-[10px] text-slate-500">
-          Roles are the access model — the database enforces them, so a role change is a real change.
+
+        <form
+          className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (busy || !invite.email.trim()) return;
+            await onInvite({ email: invite.email, role: invite.role });
+            setInvite({ email: '', role: 'staff' });
+          }}
+        >
+          <Field
+            label="Invite by email"
+            value={invite.email}
+            onChange={(v) => setInvite({ ...invite, email: v })}
+            placeholder="teammate@example.com"
+            className="lg:col-span-2"
+          />
+          <label className="text-xs">
+            <span className="mb-1 block text-slate-400">Role</span>
+            <select
+              value={invite.role}
+              onChange={(e) => setInvite({ ...invite, role: e.target.value as MerchantRole })}
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white outline-none focus:border-blue-500"
+            >
+              {ROLES.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="flex items-end lg:col-span-3">
+            <button
+              type="submit"
+              disabled={busy || !invite.email.trim()}
+              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+            >
+              {busy ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />} Invite teammate
+            </button>
+          </div>
+        </form>
+
+        <p className="mt-2 text-[10px] leading-snug text-slate-500">
+          Only the merchant owner can invite, change a role or remove a teammate, and a tenant always keeps at least one
+          owner. The invite matches an <span className="text-slate-300">existing</span> account by exact email — it never
+          lists users, and it will not create an account for a stranger.
         </p>
       </section>
 
@@ -1334,5 +1775,20 @@ function Info({ label, value, mono }: { label: string; value: string; mono?: boo
       <dt className="text-[10px] uppercase tracking-wide text-slate-500">{label}</dt>
       <dd className={`mt-0.5 text-slate-200 ${mono ? 'font-mono' : ''}`}>{value}</dd>
     </div>
+  );
+}
+
+/** Inline credit-limit warning for a party that is over its limit. */
+function CreditLimitWarning({ party }: { party: ErpCustomer | undefined }) {
+  if (!party || party.creditLimitInr <= 0 || party.pendingBalanceInr <= party.creditLimitInr) return null;
+  return (
+    <p className="mt-3 flex items-start gap-1.5 rounded-xl border border-red-900 bg-red-950/40 px-3 py-2 text-[11px] text-red-300">
+      <AlertTriangle size={12} className="mt-0.5 shrink-0" />
+      <span>
+        {party.name} is over their credit limit: {inr(party.pendingBalanceInr)} outstanding against a limit of{' '}
+        {inr(party.creditLimitInr)} (excess {inr(party.pendingBalanceInr - party.creditLimitInr)}). This is a warning,
+        not a block — the document can still be issued.
+      </span>
+    </p>
   );
 }

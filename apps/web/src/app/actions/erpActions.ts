@@ -11,21 +11,33 @@ import {
   ErpVendor,
   IssueDocumentInput,
   IssueDocumentResult,
+  KhataVoucherInput,
   LedgerLine,
   Merchant,
+  MerchantRole,
+  MerchantSettingsInput,
   MovementType,
+  PartyStatement,
   Result,
+  InviteStatus,
   bootstrapMerchant,
   createCustomer,
   createDocument,
   createStockItem,
   createVendor,
+  getPartyStatement,
   getSnapshot,
+  inviteMember,
   issueDocument,
   listMembers,
   nextDocumentNumber,
   postLedgerEntries,
+  postPayment,
+  postReceipt,
   postStockMovement,
+  removeMember,
+  updateMemberRole,
+  updateMerchantSettings,
 } from '@/services/erpService';
 
 /**
@@ -143,4 +155,48 @@ export async function createErpDocumentAction(input: {
  */
 export async function issueDocumentAction(input: IssueDocumentInput): Promise<Result<IssueDocumentResult>> {
   return issueDocument(input);
+}
+
+/* ---- team membership (migration 017 policies + 018 invite RPC) ---------- */
+
+export async function inviteMemberAction(input: {
+  email: string;
+  role: MerchantRole;
+}): Promise<Result<{ status: InviteStatus }>> {
+  return inviteMember(input);
+}
+
+export async function updateMemberRoleAction(input: {
+  memberId: string;
+  role: MerchantRole;
+}): Promise<Result<ErpMember>> {
+  return updateMemberRole(input);
+}
+
+export async function removeMemberAction(input: { memberId: string }): Promise<Result<{ removed: true }>> {
+  return removeMember(input);
+}
+
+/* ---- merchant settings -------------------------------------------------- */
+
+export async function updateMerchantSettingsAction(input: MerchantSettingsInput): Promise<Result<Merchant>> {
+  return updateMerchantSettings(input);
+}
+
+/* ---- khata receipts / payments + statement ------------------------------ */
+
+export async function postReceiptAction(
+  input: KhataVoucherInput
+): Promise<Result<{ posted: number; voucherRef: string }>> {
+  return postReceipt(input);
+}
+
+export async function postPaymentAction(
+  input: KhataVoucherInput
+): Promise<Result<{ posted: number; voucherRef: string }>> {
+  return postPayment(input);
+}
+
+export async function loadPartyStatementAction(partyId: string): Promise<PartyStatement | null> {
+  return getPartyStatement(partyId);
 }

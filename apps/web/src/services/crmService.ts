@@ -5,13 +5,20 @@ import {
   addStockItemAction,
   addVendorAction,
   createErpDocumentAction,
+  inviteMemberAction,
   issueDocumentAction,
   listMembersAction,
   loadCrmSnapshotAction,
   loadMerchantAction,
+  loadPartyStatementAction,
   peekDocumentNumberAction,
   postLedgerAction,
+  postPaymentAction,
+  postReceiptAction,
   postStockMovementAction,
+  removeMemberAction,
+  updateMemberRoleAction,
+  updateMerchantSettingsAction,
 } from '@/app/actions/erpActions';
 import type {
   DocumentItemInput,
@@ -22,11 +29,16 @@ import type {
   ErpSnapshot,
   ErpStockItem,
   ErpVendor,
+  InviteStatus,
   IssueDocumentInput,
   IssueDocumentResult,
+  KhataVoucherInput,
   LedgerLine,
   Merchant,
+  MerchantRole,
+  MerchantSettingsInput,
   MovementType,
+  PartyStatement,
   Result,
 } from '@/services/erpService';
 
@@ -53,11 +65,16 @@ export type {
   ErpSnapshot,
   ErpStockItem,
   ErpVendor,
+  InviteStatus,
   IssueDocumentInput,
   IssueDocumentResult,
+  KhataVoucherInput,
   LedgerLine,
   Merchant,
+  MerchantRole,
+  MerchantSettingsInput,
   MovementType,
+  PartyStatement,
   Result,
 };
 
@@ -92,6 +109,51 @@ export async function loadMerchant(): Promise<Merchant | null> {
  */
 export async function issueDocument(input: IssueDocumentInput): Promise<Result<IssueDocumentResult>> {
   return issueDocumentAction(input);
+}
+
+/* ---- team membership ---------------------------------------------------- */
+
+/** Invite an existing account by email (exact-match, owner-only, status-only reply). */
+export async function inviteMember(input: {
+  email: string;
+  role: MerchantRole;
+}): Promise<Result<{ status: InviteStatus }>> {
+  return inviteMemberAction(input);
+}
+
+export async function updateMemberRole(input: {
+  memberId: string;
+  role: MerchantRole;
+}): Promise<Result<ErpMember>> {
+  return updateMemberRoleAction(input);
+}
+
+export async function removeMember(input: { memberId: string }): Promise<Result<{ removed: true }>> {
+  return removeMemberAction(input);
+}
+
+/* ---- merchant settings -------------------------------------------------- */
+
+export async function updateMerchantSettings(input: MerchantSettingsInput): Promise<Result<Merchant>> {
+  return updateMerchantSettingsAction(input);
+}
+
+/* ---- khata receipts / payments + statement ------------------------------ */
+
+export async function postReceipt(
+  input: KhataVoucherInput
+): Promise<Result<{ posted: number; voucherRef: string }>> {
+  return postReceiptAction(input);
+}
+
+export async function postPayment(
+  input: KhataVoucherInput
+): Promise<Result<{ posted: number; voucherRef: string }>> {
+  return postPaymentAction(input);
+}
+
+export async function loadPartyStatement(partyId: string): Promise<PartyStatement | null> {
+  return loadPartyStatementAction(partyId);
 }
 
 export async function addCustomer(input: {

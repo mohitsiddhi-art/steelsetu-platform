@@ -255,21 +255,27 @@ async function partyBalances(): Promise<Map<string, number>> {
 }
 
 export interface ErpMember {
+  id: string;
   userId: string;
   role: string;
   createdAt: string;
 }
 
-/** The tenant's members and their roles (read-only; membership is the model). */
+/** The tenant's members and their roles. */
 export async function listMembers(): Promise<ErpMember[]> {
   const client = await createSupabaseServerClient();
   const { data, error } = await client
     .from('merchant_members')
-    .select('user_id, role, created_at')
+    .select('id, user_id, role, created_at')
     .order('created_at', { ascending: true })
     .limit(100);
   if (error || !data) return [];
-  return data.map((row) => ({ userId: row.user_id, role: row.role, createdAt: row.created_at }));
+  return data.map((row) => ({
+    id: row.id,
+    userId: row.user_id,
+    role: row.role,
+    createdAt: row.created_at,
+  }));
 }
 
 export async function listCustomers(): Promise<ErpCustomer[]> {
@@ -1045,4 +1051,381 @@ export async function issueDocument(input: IssueDocumentInput): Promise<Result<I
   }
 
   return { ok: true, data: { document, stockMovements, ledgerPosted, notes: warnings } };
+}
+
+/* ==========================================================================
+ * Team membership
+ *
+ * Migration 017 gives the merchant owner UPDATE/DELETE on `merchant_members`
+ * and lets every member read their tenant's rows. The database is the
+ * authority: an RLS-filtered UPDATE simply matches no row, which is reported
+ * here as "owner only" rather than as a silent success.
+ * ========================================================================== */
+
+export const MERCHANT_ROLES = ['owner', 'accountant', 'staff', 'viewer'] as const;
+export type MerchantRole = (typeof MERCHANT_ROLES)[number];
+
+export type InviteStatus =
+  | 'added'
+  | 'already_member'
+  | 'no_account'
+  | 'not_owner'
+  | 'not_authenticated'
+  | 'invalid_email'
+  | 'invalid_role'
+  | 'unavailable';
+
+/**
+ * Invite an existing account to the caller's tenant by email.
+ *
+ * The lookup runs inside `invite_merchant_member()` (SECURITY DEFINER, added in
+ * migration 018) because `user_profiles` is own-row-only — a merchant owner has
+ * no business reading other people's profiles, and the client must never be
+ * able to enumerate users. The function does an exact-match lookup, checks the
+ * caller owns the tenant, and returns **only a status code**: no user ids, no
+ * emails, no directory.
+ */
+export async function inviteMember(input: {
+  email: string;
+  role: MerchantRole;
+}): Promise<Result<{ status: InviteStatus }>> {
+  const email = input.email?.trim().toLowerCase() ?? '';
+  if (!email) return { ok: false, error: 'An email address is required.' };
+  if (!MERCHANT_ROLES.includes(input.role)) return { ok: false, error: 'Unknown role.' };
+
+  const client = await createSupabaseServerClient();
+  const { data, error } = await client.rpc('invite_merchant_member', {
+    p_email: email,
+    p_role: input.role,
+  });
+
+  if (error) {
+    // 42883 = the function does not exist yet (migration 018 not applied).
+    if (error.code === '42883' || /invite_merchant_member/.test(error.message)) {
+      return { ok: false, error: 'inviteUnavailable' };
+    }
+    return { ok: false, error: error.message };
+  }
+
+  return { ok: true, data: { status: (data ?? 'unavailable') as InviteStatus } };
+}
+
+/** Change a teammate's role. Owner-only (017 policy); the last-owner guard applies. */
+export async function updateMemberRole(input: {
+  memberId: string;
+  role: MerchantRole;
+}): Promise<Result<ErpMember>> {
+  if (!input.memberId) return { ok: false, error: 'Missing member.' };
+  if (!MERCHANT_ROLES.includes(input.role)) return { ok: false, error: 'Unknown role.' };
+
+  const client = await createSupabaseServerClient();
+  const { data, error } = await client
+    .from('merchant_members')
+    .update({ role: input.role })
+    .eq('id', input.memberId)
+    .select('id, user_id, role, created_at')
+    .maybeSingle();
+
+  if (error) return { ok: false, error: error.message };
+  if (!data) return { ok: false, error: 'ownerOnly' };
+
+  return {
+    ok: true,
+    data: { id: data.id, userId: data.user_id, role: data.role, createdAt: data.created_at },
+  };
+}
+
+/** Remove a teammate. Owner-only (017 policy); the last-owner guard applies. */
+export async function removeMember(input: { memberId: string }): Promise<Result<{ removed: true }>> {
+  if (!input.memberId) return { ok: false, error: 'Missing member.' };
+
+  const client = await createSupabaseServerClient();
+  const { data, error } = await client
+    .from('merchant_members')
+    .delete()
+    .eq('id', input.memberId)
+    .select('id');
+
+  if (error) return { ok: false, error: error.message };
+  if (!data || data.length === 0) return { ok: false, error: 'ownerOnly' };
+
+  return { ok: true, data: { removed: true } };
+}
+
+/* ==========================================================================
+ * Merchant settings
+ * ========================================================================== */
+
+export interface MerchantSettingsInput {
+  legalName: string;
+  brandName?: string | null;
+  gstin?: string | null;
+  pan?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  city?: string | null;
+  state?: string | null;
+  pincode?: string | null;
+  invoicePrefix?: string;
+  defaultGstPct?: number;
+}
+
+/** 15 characters: 2 digits, 5 letters, 4 digits, letter, alnum, Z, alnum. */
+const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+const PIN_RE = /^[0-9]{6}$/;
+const PREFIX_RE = /^[A-Z0-9]{2,5}$/;
+
+/**
+ * Update the caller's own merchant profile.
+ *
+ * Validated here *and* scoped by the database: the `merchants` UPDATE policy is
+ * owner-only, so a non-owner's update matches no row and is reported as such.
+ */
+export async function updateMerchantSettings(
+  input: MerchantSettingsInput
+): Promise<Result<Merchant>> {
+  const merchant = await bootstrapMerchant();
+  if (!merchant.ok || !merchant.data) return { ok: false, error: merchant.error ?? 'No tenant.' };
+
+  const legalName = input.legalName?.trim() ?? '';
+  if (legalName.length < 2) return { ok: false, error: 'Business name must be at least 2 characters.' };
+
+  const gstin = input.gstin?.trim().toUpperCase() || null;
+  if (gstin && !GSTIN_RE.test(gstin)) return { ok: false, error: 'GSTIN must be 15 characters (e.g. 19AABCS1428K1ZU).' };
+
+  const pan = input.pan?.trim().toUpperCase() || null;
+  if (pan && !PAN_RE.test(pan)) return { ok: false, error: 'PAN must be 10 characters (e.g. AABCS1428K).' };
+
+  const pincode = input.pincode?.trim() || null;
+  if (pincode && !PIN_RE.test(pincode)) return { ok: false, error: 'Pincode must be 6 digits.' };
+
+  const invoicePrefix = (input.invoicePrefix?.trim() || 'SS').toUpperCase();
+  if (!PREFIX_RE.test(invoicePrefix)) {
+    return { ok: false, error: 'Invoice prefix must be 2–5 letters or digits (e.g. SS).' };
+  }
+
+  const gstPct = input.defaultGstPct === undefined ? merchant.data.defaultGstPct : num(input.defaultGstPct);
+  if (gstPct < 0 || gstPct > 28) return { ok: false, error: 'Default GST must be between 0 and 28.' };
+
+  const email = input.email?.trim().toLowerCase() || null;
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: false, error: 'That email address does not look right.' };
+
+  const client = await createSupabaseServerClient();
+  const { data, error } = await client
+    .from('merchants')
+    .update({
+      legal_name: legalName,
+      brand_name: input.brandName?.trim() || null,
+      gstin,
+      pan,
+      phone: input.phone?.trim() || null,
+      email,
+      address: input.address?.trim() || null,
+      city: input.city?.trim() || null,
+      state: input.state?.trim() || null,
+      pincode,
+      invoice_prefix: invoicePrefix,
+      default_gst_pct: gstPct,
+    })
+    .eq('id', merchant.data.id)
+    .select('*')
+    .maybeSingle();
+
+  if (error) return { ok: false, error: error.message };
+  // RLS filtered the row out: the caller is a member but not the owner.
+  if (!data) return { ok: false, error: 'ownerOnly' };
+
+  return { ok: true, data: toMerchant(data) };
+}
+
+/* ==========================================================================
+ * Khata — receipts and payments
+ *
+ * Both are ordinary balanced double-entry vouchers appended to
+ * `ledger_entries`, which is append-only: a mistake is corrected with an
+ * opposite voucher, never by editing the original.
+ * ========================================================================== */
+
+export interface KhataVoucherInput {
+  partyId: string;
+  amountInr: number;
+  /** Where the money moved: cash in hand or the bank account. */
+  mode?: 'cash' | 'bank';
+  entryDate?: string | null;
+  reference?: string | null;
+  narration?: string | null;
+}
+
+function voucherRef(prefix: string): string {
+  const d = new Date();
+  const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  return `${prefix}-${stamp}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+}
+
+async function postPartyVoucher(
+  kind: 'customer' | 'vendor',
+  input: KhataVoucherInput
+): Promise<Result<{ posted: number; voucherRef: string }>> {
+  const merchant = await bootstrapMerchant();
+  if (!merchant.ok || !merchant.data) return { ok: false, error: merchant.error ?? 'No tenant.' };
+  if (!input.partyId) return { ok: false, error: 'Choose a party.' };
+
+  const amount = round2(num(input.amountInr));
+  if (amount <= 0) return { ok: false, error: 'Amount must be greater than zero.' };
+
+  const client = await createSupabaseServerClient();
+  const table = kind === 'customer' ? 'erp_customers' : 'erp_vendors';
+  const { data: party } = await client.from(table).select('id, name').eq('id', input.partyId).maybeSingle();
+  if (!party) return { ok: false, error: 'That party is not in your khata.' };
+
+  const mode = input.mode === 'bank' ? 'bank' : 'cash';
+  const ref = input.reference?.trim() || voucherRef(kind === 'customer' ? 'RCPT' : 'PAY');
+  const isReceipt = kind === 'customer';
+
+  const lines: LedgerLine[] = isReceipt
+    ? [
+        // Money in: cash/bank increases.
+        { accountType: mode, debitInr: amount, narration: 'Received' },
+        // The customer's receivable shrinks.
+        {
+          accountType: 'customer',
+          partyId: input.partyId,
+          partyName: party.name,
+          creditInr: amount,
+          narration: input.narration?.trim() || 'Against udhaar',
+        },
+      ]
+    : [
+        // Paying a vendor shrinks what we owe them.
+        {
+          accountType: 'vendor',
+          partyId: input.partyId,
+          partyName: party.name,
+          debitInr: amount,
+          narration: input.narration?.trim() || 'Paid to vendor',
+        },
+        // Money out: cash/bank decreases.
+        { accountType: mode, creditInr: amount, narration: 'Paid' },
+      ];
+
+  const posted = await postLedgerEntries({
+    voucherType: isReceipt ? 'RECEIPT' : 'PAYMENT',
+    voucherRef: ref,
+    entryDate: input.entryDate || null,
+    narration: `${ref} — ${party.name}`,
+    lines,
+  });
+
+  if (!posted.ok) return { ok: false, error: posted.error };
+  return { ok: true, data: { posted: posted.data?.posted ?? 0, voucherRef: ref } };
+}
+
+/** Money received from a customer against their udhaar. */
+export async function postReceipt(
+  input: KhataVoucherInput
+): Promise<Result<{ posted: number; voucherRef: string }>> {
+  return postPartyVoucher('customer', input);
+}
+
+/** Money paid to a vendor against our dues. */
+export async function postPayment(
+  input: KhataVoucherInput
+): Promise<Result<{ posted: number; voucherRef: string }>> {
+  return postPartyVoucher('vendor', input);
+}
+
+/* ==========================================================================
+ * Party statement
+ * ========================================================================== */
+
+export interface PartyStatementRow {
+  id: string;
+  entryDate: string;
+  accountType: string;
+  voucherType: string;
+  voucherRef: string | null;
+  narration: string | null;
+  debitInr: number;
+  creditInr: number;
+  /** Running balance, signed the way the party's own book reads it. */
+  balanceInr: number;
+}
+
+export interface PartyStatement {
+  partyId: string;
+  partyName: string | null;
+  kind: 'customer' | 'vendor' | 'unknown';
+  openingBalanceInr: number;
+  rows: PartyStatementRow[];
+  totalDebitInr: number;
+  totalCreditInr: number;
+  /** Positive = they owe you (customer) / you owe them (vendor). */
+  closingBalanceInr: number;
+}
+
+/**
+ * Everything that has passed through one party's khata, oldest first, with a
+ * running balance. Read straight from the append-only ledger, so the statement
+ * can never disagree with the entries that produced it.
+ */
+export async function getPartyStatement(partyId: string): Promise<PartyStatement | null> {
+  if (!partyId) return null;
+
+  const client = await createSupabaseServerClient();
+
+  const [{ data: customer }, { data: vendor }] = await Promise.all([
+    client.from('erp_customers').select('id, name, opening_balance_inr').eq('id', partyId).maybeSingle(),
+    client.from('erp_vendors').select('id, name, opening_balance_inr').eq('id', partyId).maybeSingle(),
+  ]);
+
+  const kind: PartyStatement['kind'] = customer ? 'customer' : vendor ? 'vendor' : 'unknown';
+  const partyName: string | null = customer?.name ?? vendor?.name ?? null;
+  const opening = num(customer?.opening_balance_inr ?? vendor?.opening_balance_inr);
+
+  const { data, error } = await client
+    .from('ledger_entries')
+    .select('*')
+    .eq('party_id', partyId)
+    .order('created_at', { ascending: true })
+    .limit(1000);
+
+  if (error) return null;
+
+  // A customer's book grows with a debit; a vendor's payable grows with a credit.
+  const sign = kind === 'vendor' ? -1 : 1;
+  let running = round2(opening * sign);
+  let totalDebit = 0;
+  let totalCredit = 0;
+
+  const rows: PartyStatementRow[] = (data ?? []).map((row) => {
+    const debit = num(row.debit_inr);
+    const credit = num(row.credit_inr);
+    totalDebit = round2(totalDebit + debit);
+    totalCredit = round2(totalCredit + credit);
+    running = round2(running + (debit - credit) * sign);
+    return {
+      id: row.id,
+      entryDate: row.entry_date,
+      accountType: row.account_type,
+      voucherType: row.voucher_type,
+      voucherRef: row.voucher_ref,
+      narration: row.narration,
+      debitInr: debit,
+      creditInr: credit,
+      balanceInr: running,
+    };
+  });
+
+  return {
+    partyId,
+    partyName,
+    kind,
+    openingBalanceInr: round2(opening * sign),
+    rows,
+    totalDebitInr: totalDebit,
+    totalCreditInr: totalCredit,
+    closingBalanceInr: running,
+  };
 }

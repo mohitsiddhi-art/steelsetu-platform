@@ -977,6 +977,10 @@ export interface Database {
     };
     Views: Record<string, never>;
     Functions: {
+      invite_merchant_member: {
+        Args: { p_email: string; p_role?: string };
+        Returns: string;
+      };
       get_quote_by_token: {
         Args: { p_token: string };
         Returns: Json;
