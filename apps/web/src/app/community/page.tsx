@@ -3,7 +3,7 @@ import MarketingHeader from '@/components/layout/MarketingHeader';
 import SiteFooter from '@/components/layout/SiteFooter';
 import Reveal from '@/components/marketing/Reveal';
 import { Flame } from 'lucide-react';
-import CommunityClient from '@/components/crm/CommunityClient';
+import CommunityFeed from '@/components/community/CommunityFeed';
 
 export const metadata: Metadata = {
   title: 'Steel Trade Community Hub & Exchange — Steelsetu Burrabazar',
@@ -32,7 +32,7 @@ export default function CommunityPage() {
           </Reveal>
 
           <div className="mt-12">
-            <CommunityClient />
+            <CommunityFeed />
           </div>
         </div>
       </main>
