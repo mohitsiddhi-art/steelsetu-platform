@@ -648,9 +648,120 @@ export interface Database {
         Update: Partial<Database['public']['Tables']['community_reports']['Insert']>;
         Relationships: [];
       };
+      quotes: {
+        Row: {
+          id: string;
+          quote_ref: string;
+          token: string;
+          rfq_id: string | null;
+          rfq_reference: string | null;
+          supplier_id: string | null;
+          supplier_name: string | null;
+          buyer_user_id: string | null;
+          buyer_name: string | null;
+          buyer_company: string | null;
+          status: string;
+          rate_basis: string;
+          currency: string;
+          subtotal_inr: number | null;
+          freight_inr: number | null;
+          gst_pct: number | null;
+          total_inr: number | null;
+          valid_until: string | null;
+          notes: string | null;
+          issued_by: string | null;
+          issued_at: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['quotes']['Row']> & {
+          quote_ref: string;
+          token: string;
+        };
+        Update: Partial<Database['public']['Tables']['quotes']['Insert']>;
+        Relationships: [];
+      };
+      quote_items: {
+        Row: {
+          id: string;
+          quote_id: string;
+          position: number;
+          product_id: string | null;
+          product_name: string;
+          sku: string | null;
+          grade: string | null;
+          size_mm: number | null;
+          quantity_tons: number | null;
+          rate_per_ton_inr: number | null;
+          line_total_inr: number | null;
+          lead_time_days: number | null;
+          notes: string | null;
+          created_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['quote_items']['Row']> & {
+          quote_id: string;
+          product_name: string;
+        };
+        Update: Partial<Database['public']['Tables']['quote_items']['Insert']>;
+        Relationships: [];
+      };
+      orders: {
+        Row: {
+          id: string;
+          order_ref: string;
+          rfq_id: string | null;
+          quote_id: string | null;
+          buyer_user_id: string | null;
+          buyer_name: string | null;
+          buyer_company: string | null;
+          supplier_id: string | null;
+          supplier_name: string | null;
+          status: string;
+          quantity_tons: number | null;
+          total_inr: number | null;
+          placed_at: string;
+          dispatched_at: string | null;
+          completed_at: string | null;
+          notes: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['orders']['Row']> & {
+          order_ref: string;
+        };
+        Update: Partial<Database['public']['Tables']['orders']['Insert']>;
+        Relationships: [];
+      };
+      order_status_events: {
+        Row: {
+          id: string;
+          order_id: string;
+          from_status: string | null;
+          to_status: string;
+          note: string | null;
+          actor_role: string;
+          actor_user_id: string | null;
+          created_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['order_status_events']['Row']> & {
+          order_id: string;
+          to_status: string;
+        };
+        Update: Partial<Database['public']['Tables']['order_status_events']['Insert']>;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      get_quote_by_token: {
+        Args: { p_token: string };
+        Returns: Json;
+      };
+      respond_to_quote: {
+        Args: { p_token: string; p_action: string; p_note?: string | null };
+        Returns: Json;
+      };
+    };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
   };
