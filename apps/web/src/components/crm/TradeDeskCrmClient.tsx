@@ -1,37 +1,134 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import Link from 'next/link';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
+  BadgeIndianRupee,
+  BookOpen,
   Building2,
+  CheckCircle2,
   ClipboardList,
+  FileText,
   Loader2,
   Package,
-  ScrollText,
-  ShieldCheck,
+  Plus,
+  RefreshCw,
+  Settings2,
+  ShoppingCart,
+  Trash2,
   Truck,
   Users,
 } from 'lucide-react';
-import { EMPTY_CRM_SNAPSHOT, loadCrmSnapshot, type ErpSnapshot } from '@/services/crmService';
+import {
+  EMPTY_CRM_SNAPSHOT,
+  addCustomer,
+  addStockItem,
+  addVendor,
+  issueDocument,
+  loadCrmSnapshot,
+  loadMembers,
+  peekDocumentNumber,
+  postStockMovement,
+  type DocumentType,
+  type ErpCustomer,
+  type ErpDocument,
+  type ErpMember,
+  type ErpSnapshot,
+  type ErpStockItem,
+  type ErpVendor,
+  type IssueDocumentResult,
+} from '@/services/crmService';
 
 /**
- * Trade-desk CRM shell — Module 3.
+ * Trade-desk ERP desk — Module 3.
  *
- * Reads the signed-in merchant's own tenant from the server on mount. Nothing
- * is cached in the browser, so switching accounts (or signing out) can never
- * surface another merchant's customers, stock, documents or ledger.
+ * Five tabs, every one of them reading and writing through the caller's own
+ * session: the tenant is resolved server-side from the session and the
+ * `is_merchant_member()` policies scope every row, so nothing here can show (or
+ * touch) another merchant's pipeline, khata, documents or stock. Nothing is
+ * cached in the browser either, so signing out cannot leave data behind.
+ *
+ * The issue flow is deliberately three steps — party, lines, tax & type — and
+ * its four effects (document, line items, stock deduction, balanced udhaar
+ * voucher) are posted by `issueDocument` in that order.
  */
+
+type TabKey = 'pipeline' | 'khata' | 'documents' | 'stock' | 'settings';
+
+const TABS: { key: TabKey; label: string; icon: typeof BookOpen }[] = [
+  { key: 'pipeline', label: 'Pipeline', icon: ShoppingCart },
+  { key: 'khata', label: 'Khata (udhaar)', icon: BookOpen },
+  { key: 'documents', label: 'Documents', icon: ClipboardList },
+  { key: 'stock', label: 'Stock', icon: Package },
+  { key: 'settings', label: 'Settings', icon: Settings2 },
+];
+
+const DOC_TYPES: { key: DocumentType; label: string; blurb: string }[] = [
+  { key: 'TAX_INVOICE', label: 'Tax Invoice', blurb: 'GST bill — deducts stock and posts udhaar' },
+  { key: 'CHALLAN', label: 'Delivery Challan', blurb: 'Goods out — deducts stock' },
+  { key: 'PROFORMA', label: 'Proforma', blurb: 'Estimate only — no stock, no udhaar' },
+  { key: 'PURCHASE_ORDER', label: 'Purchase Order', blurb: 'Raised on a vendor — no stock movement' },
+];
+
+const inr = (n: number) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+const num = (v: string | number) => {
+  const n = typeof v === 'number' ? v : parseFloat(v);
+  return Number.isFinite(n) ? n : 0;
+};
+
+interface DraftLine {
+  key: string;
+  stockItemId: string;
+  description: string;
+  hsn: string;
+  quantity: string;
+  uom: string;
+  ratePerUnit: string;
+  gstRatePct: string;
+}
+
+const emptyLine = (): DraftLine => ({
+  key: Math.random().toString(36).slice(2),
+  stockItemId: '',
+  description: '',
+  hsn: '',
+  quantity: '',
+  uom: 'MT',
+  ratePerUnit: '',
+  gstRatePct: '18',
+});
+
 export default function TradeDeskCrmClient({ initialRfqs }: { initialRfqs: unknown[] }) {
   const [snapshot, setSnapshot] = useState<ErpSnapshot>(EMPTY_CRM_SNAPSHOT);
+  const [members, setMembers] = useState<ErpMember[]>([]);
   const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [tab, setTab] = useState<TabKey>('pipeline');
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await loadCrmSnapshot();
+      setSnapshot(data);
+      setError(null);
+    } catch {
+      setError('Could not load your trade desk. Please reload.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const data = await loadCrmSnapshot();
-        if (!cancelled) setSnapshot(data);
+        const [data, team] = await Promise.all([loadCrmSnapshot(), loadMembers()]);
+        if (!cancelled) {
+          setSnapshot(data);
+          setMembers(team);
+        }
       } catch {
         if (!cancelled) setError('Could not load your trade desk. Please reload.');
       } finally {
@@ -44,77 +141,1198 @@ export default function TradeDeskCrmClient({ initialRfqs }: { initialRfqs: unkno
   }, []);
 
   const merchant = snapshot.merchant;
+  const khata = useMemo(
+    () => snapshot.customers.filter((c) => Math.abs(c.pendingBalanceInr) > 0.004),
+    [snapshot.customers]
+  );
+  const udhaarTotal = useMemo(
+    () => snapshot.customers.reduce((s, c) => s + c.pendingBalanceInr, 0),
+    [snapshot.customers]
+  );
+  const stockValue = useMemo(
+    () => snapshot.stock.reduce((s, i) => s + i.quantity * i.avgCostPerUnit, 0),
+    [snapshot.stock]
+  );
+  const billedTotal = useMemo(
+    () =>
+      snapshot.documents
+        .filter((d) => d.docType === 'TAX_INVOICE' || d.docType === 'CHALLAN')
+        .reduce((s, d) => s + d.grandTotalInr, 0),
+    [snapshot.documents]
+  );
 
-  const tiles = [
-    { label: 'Customers', value: snapshot.customers.length, icon: Users, href: '/trade-desk' },
-    { label: 'Vendors', value: snapshot.vendors.length, icon: Truck, href: '/trade-desk' },
-    { label: 'Stock items', value: snapshot.stock.length, icon: Package, href: '/trade-desk' },
-    { label: 'Documents', value: snapshot.documents.length, icon: ClipboardList, href: '/trade-desk' },
-    { label: 'Ledger entries', value: snapshot.ledger.length, icon: ScrollText, href: '/trade-desk' },
-  ];
+  async function run<T>(
+    label: string,
+    fn: () => Promise<{ ok: boolean; error?: string; data?: T }>,
+    after?: (data: T) => string
+  ): Promise<T | null> {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fn();
+      if (!res.ok) {
+        setError(res.error ?? `${label} failed.`);
+        return null;
+      }
+      await refresh();
+      if (after && res.data !== undefined) setNotice(after(res.data));
+      return res.data ?? null;
+    } catch {
+      setError(`${label} failed. Please try again.`);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto w-full max-w-7xl space-y-6 px-6 pb-16 pt-8">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-blue-300">
-            <Building2 size={14} /> Trade Desk CRM
+          <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-blue-300">
+            <Building2 size={14} /> Trade Desk ERP
           </div>
           <h1 className="mt-1 text-xl font-bold text-white">
             {loading ? 'Loading your workspace…' : merchant?.legalName ?? 'No merchant yet'}
           </h1>
-          <p className="mt-1 text-xs text-slate-400">
-            {merchant?.gstin ? (
+          <p className="mt-1 text-[11px] text-slate-400">
+            {merchant ? (
               <>
-                GSTIN <span className="font-mono">{merchant.gstin}</span>
-                {merchant.city ? ` · ${merchant.city}` : ''}
+                {merchant.brandName ? `${merchant.brandName} · ` : ''}
+                {merchant.gstin ? <span className="font-mono">{merchant.gstin}</span> : 'No GSTIN yet'}
+                {merchant.city ? ` · ${merchant.city}` : ''} · prefix{' '}
+                <span className="font-mono">{merchant.invoicePrefix}</span> · GST {merchant.defaultGstPct}%
               </>
             ) : (
-              'Your own tenant — customers, stock, documents and ledger are scoped to this account only.'
+              'Your own tenant — every row below is scoped to this account only.'
             )}
           </p>
         </div>
-        {loading && <Loader2 size={16} className="animate-spin text-slate-500" />}
+        <button
+          onClick={() => void refresh()}
+          disabled={busy || loading}
+          className="inline-flex items-center gap-2 rounded-xl border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:border-slate-500 disabled:opacity-50"
+        >
+          <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> Refresh
+        </button>
       </header>
 
-      <div className="flex items-start gap-2 rounded-2xl border border-slate-800 bg-slate-900/50 p-4 text-[11px] leading-relaxed text-slate-400">
-        <ShieldCheck size={14} className="mt-0.5 shrink-0 text-emerald-400" />
-        <span>
-          Every record below belongs to <span className="text-slate-200">{merchant?.legalName ?? 'this merchant'}</span>.
-          Reads and writes are scoped by the database itself (tenant membership policies), and nothing is stored in the
-          browser — so no other account can see this data.
-        </span>
-      </div>
-
       {error && (
-        <div className="rounded-xl border border-red-800 bg-red-950/60 px-3 py-2 text-xs text-red-300">{error}</div>
+        <div className="flex items-start gap-2 rounded-xl border border-red-800 bg-red-950/60 px-3 py-2.5 text-xs text-red-300">
+          <AlertTriangle size={14} className="mt-0.5 shrink-0" /> <span>{error}</span>
+        </div>
+      )}
+      {notice && (
+        <div className="flex items-start gap-2 rounded-xl border border-emerald-800 bg-emerald-950/50 px-3 py-2.5 text-xs text-emerald-300">
+          <CheckCircle2 size={14} className="mt-0.5 shrink-0" /> <span>{notice}</span>
+        </div>
       )}
 
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {tiles.map((tile) => {
-          const Icon = tile.icon;
+      <nav className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-800 bg-slate-900/50 p-1.5">
+        {TABS.map(({ key, label, icon: Icon }) => (
+          <button
+            key={key}
+            onClick={() => setTab(key)}
+            className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors ${
+              tab === key ? 'bg-blue-600 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+            }`}
+          >
+            <Icon size={13} /> {label}
+          </button>
+        ))}
+      </nav>
+
+      {tab === 'pipeline' && (
+        <PipelineTab
+          snapshot={snapshot}
+          initialRfqs={initialRfqs}
+          udhaarTotal={udhaarTotal}
+          stockValue={stockValue}
+          billedTotal={billedTotal}
+        />
+      )}
+
+      {tab === 'khata' && (
+        <KhataTab
+          khata={khata}
+          vendors={snapshot.vendors}
+          ledger={snapshot.ledger.slice(0, 60)}
+          busy={busy}
+          onAddCustomer={(input) =>
+            run('Add party', () => addCustomer(input), (c) => `Party “${c.name}” added to your khata.`)
+          }
+        />
+      )}
+
+      {tab === 'documents' && (
+        <DocumentsTab
+          documents={snapshot.documents}
+          customers={snapshot.customers}
+          vendors={snapshot.vendors}
+          stock={snapshot.stock}
+          defaultGstPct={merchant?.defaultGstPct ?? 18}
+          busy={busy}
+          onIssue={(input) =>
+            run('Issue document', () => issueDocument(input), (r: IssueDocumentResult) => {
+              const bits = [`${r.document.docNumber} issued at ${inr(r.document.grandTotalInr)}`];
+              if (r.stockMovements.length) {
+                bits.push(
+                  `stock deducted: ${r.stockMovements.map((m) => `${m.sku || m.stockItemId} → ${m.balanceAfter ?? '?'}`).join(', ')}`
+                );
+              }
+              if (r.ledgerPosted) bits.push(`${r.ledgerPosted}-line udhaar voucher posted`);
+              return bits.join(' · ');
+            })
+          }
+          peekNumber={peekDocumentNumber}
+        />
+      )}
+
+      {tab === 'stock' && (
+        <StockTab
+          stock={snapshot.stock}
+          busy={busy}
+          onAdd={(input) => run('Add stock item', () => addStockItem(input), (s) => `${s.sku} added.`)}
+          onMove={(input) =>
+            run('Post movement', () => postStockMovement(input), (r) => `Movement posted — balance now ${r.balanceAfter}.`)
+          }
+        />
+      )}
+
+      {tab === 'settings' && (
+        <SettingsTab
+          merchant={merchant}
+          members={members}
+          vendors={snapshot.vendors}
+          busy={busy}
+          onAddVendor={(input) => run('Add vendor', () => addVendor(input), (v) => `${v.name} added as a vendor.`)}
+        />
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ pipeline */
+
+function PipelineTab({
+  snapshot,
+  initialRfqs,
+  udhaarTotal,
+  stockValue,
+  billedTotal,
+}: {
+  snapshot: ErpSnapshot;
+  initialRfqs: unknown[];
+  udhaarTotal: number;
+  stockValue: number;
+  billedTotal: number;
+}) {
+  const kpis = [
+    { label: 'RFQs in desk', value: String(initialRfqs.length), icon: FileText },
+    { label: 'Parties', value: String(snapshot.customers.length), icon: Users },
+    { label: 'Vendors', value: String(snapshot.vendors.length), icon: Truck },
+    { label: 'Documents', value: String(snapshot.documents.length), icon: ClipboardList },
+    { label: 'Udhaar outstanding', value: inr(udhaarTotal), icon: BadgeIndianRupee },
+    { label: 'Stock value', value: inr(stockValue), icon: Package },
+    { label: 'Billed (inv + challan)', value: inr(billedTotal), icon: ShoppingCart },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        {kpis.map((k) => {
+          const Icon = k.icon;
           return (
-            <Link
-              key={tile.label}
-              href={tile.href}
-              className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4 transition-colors hover:border-slate-600"
-            >
+            <div key={k.label} className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4">
               <div className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-wide text-slate-400">
-                <Icon size={13} className="text-blue-400" />
-                {tile.label}
+                <Icon size={13} className="text-blue-400" /> {k.label}
               </div>
-              <div className="mt-1.5 font-mono text-xl font-bold text-white">
-                {loading ? '—' : tile.value}
-              </div>
-            </Link>
+              <div className="mt-1.5 font-mono text-lg font-bold text-white">{k.value}</div>
+            </div>
           );
         })}
       </section>
 
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+        <h2 className="text-sm font-bold text-white">Recent documents</h2>
+        {snapshot.documents.length === 0 ? (
+          <p className="mt-2 text-xs text-slate-500">
+            No documents yet. Open the <span className="text-slate-300">Documents</span> tab and issue your first bill or
+            challan in three steps.
+          </p>
+        ) : (
+          <ul className="mt-3 divide-y divide-slate-800/70">
+            {snapshot.documents.slice(0, 8).map((d) => (
+              <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
+                <span className="font-mono text-slate-300">{d.docNumber}</span>
+                <span className="text-slate-400">{d.partyName ?? '—'}</span>
+                <span className="rounded-full border border-slate-700 px-2 py-0.5 font-mono text-[10px] text-slate-400">
+                  {d.docType}
+                </span>
+                <span className="font-mono text-slate-200">{inr(d.grandTotalInr)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       <p className="text-[10px] text-slate-500">
-        RFQs visible to this session: {initialRfqs.length}. Stock only moves by posting a movement, and the udhaar
-        ledger is append-only double entry — corrections are new entries, never edits.
+        Stock only moves by posting a movement, and the udhaar khata is append-only double entry — a correction is a new
+        opposite entry, never an edit.
       </p>
+    </div>
+  );
+}
+
+/* --------------------------------------------------------------------- khata */
+
+function KhataTab({
+  khata,
+  vendors,
+  ledger,
+  busy,
+  onAddCustomer,
+}: {
+  khata: ErpCustomer[];
+  vendors: ErpVendor[];
+  ledger: ErpSnapshot['ledger'];
+  busy: boolean;
+  onAddCustomer: (input: {
+    name: string;
+    companyName?: string;
+    gstin?: string;
+    phone?: string;
+    city?: string;
+  }) => Promise<unknown>;
+}) {
+  const [form, setForm] = useState({ name: '', companyName: '', gstin: '', phone: '', city: '' });
+
+  return (
+    <div className="space-y-6">
+      <section className="grid gap-4 lg:grid-cols-2">
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+          <h2 className="text-sm font-bold text-white">Customer khata (they owe you)</h2>
+          {khata.length === 0 ? (
+            <p className="mt-2 text-xs text-slate-500">No outstanding balance with any party yet.</p>
+          ) : (
+            <ul className="mt-3 divide-y divide-slate-800/70">
+              {khata.map((c) => (
+                <li key={c.id} className="flex items-center justify-between py-2.5 text-xs">
+                  <span className="text-slate-300">
+                    {c.name}
+                    {c.companyName ? <span className="text-slate-500"> · {c.companyName}</span> : null}
+                  </span>
+                  <span className={`font-mono ${c.pendingBalanceInr > 0 ? 'text-amber-300' : 'text-emerald-300'}`}>
+                    {inr(c.pendingBalanceInr)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+          <h2 className="text-sm font-bold text-white">Vendor dues (you owe them)</h2>
+          {vendors.length === 0 ? (
+            <p className="mt-2 text-xs text-slate-500">No vendors yet.</p>
+          ) : (
+            <ul className="mt-3 divide-y divide-slate-800/70">
+              {vendors.map((v) => (
+                <li key={v.id} className="flex items-center justify-between py-2.5 text-xs">
+                  <span className="text-slate-300">
+                    {v.name}
+                    {v.millName ? <span className="text-slate-500"> · {v.millName}</span> : null}
+                  </span>
+                  <span className="font-mono text-slate-300">{inr(v.duesOwedInr)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+        <h2 className="flex items-center gap-2 text-sm font-bold text-white">
+          <Plus size={14} className="text-blue-400" /> Add a party
+        </h2>
+        <form
+          className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!form.name.trim() || busy) return;
+            await onAddCustomer(form);
+            setForm({ name: '', companyName: '', gstin: '', phone: '', city: '' });
+          }}
+        >
+          <Field label="Name" value={form.name} onChange={(v) => setForm({ ...form, name: v })} placeholder="e.g. Amit Kumar" />
+          <Field
+            label="Company"
+            value={form.companyName}
+            onChange={(v) => setForm({ ...form, companyName: v })}
+            placeholder="e.g. Apex Infra"
+          />
+          <Field label="GSTIN" value={form.gstin} onChange={(v) => setForm({ ...form, gstin: v })} placeholder="15 characters" />
+          <Field label="Phone" value={form.phone} onChange={(v) => setForm({ ...form, phone: v })} placeholder="+91 …" />
+          <Field label="City" value={form.city} onChange={(v) => setForm({ ...form, city: v })} placeholder="e.g. Durgapur" />
+          <div className="flex items-end">
+            <button
+              type="submit"
+              disabled={busy || !form.name.trim()}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+            >
+              {busy ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />} Save party
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+        <h2 className="text-sm font-bold text-white">Ledger (append-only)</h2>
+        {ledger.length === 0 ? (
+          <p className="mt-2 text-xs text-slate-500">
+            No vouchers yet — one is posted automatically when you issue a tax invoice.
+          </p>
+        ) : (
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-left text-xs text-slate-300">
+              <thead className="border-b border-slate-800 text-[10px] uppercase text-slate-500">
+                <tr>
+                  <th className="py-2 pr-4">Date</th>
+                  <th className="py-2 pr-4">Account</th>
+                  <th className="py-2 pr-4">Party</th>
+                  <th className="py-2 pr-4">Voucher</th>
+                  <th className="py-2 pr-4 text-right">Debit</th>
+                  <th className="py-2 text-right">Credit</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60">
+                {ledger.map((l) => (
+                  <tr key={l.id}>
+                    <td className="py-2 pr-4 font-mono text-slate-400">{l.entryDate}</td>
+                    <td className="py-2 pr-4">{l.accountType}</td>
+                    <td className="py-2 pr-4 text-slate-400">{l.partyName ?? '—'}</td>
+                    <td className="py-2 pr-4 font-mono text-[10px] text-slate-500">{l.voucherRef ?? l.voucherType}</td>
+                    <td className="py-2 pr-4 text-right font-mono">{l.debitInr ? inr(l.debitInr) : '—'}</td>
+                    <td className="py-2 text-right font-mono">{l.creditInr ? inr(l.creditInr) : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/* ----------------------------------------------------------------- documents */
+
+function DocumentsTab({
+  documents,
+  customers,
+  vendors,
+  stock,
+  defaultGstPct,
+  busy,
+  onIssue,
+  peekNumber,
+}: {
+  documents: ErpDocument[];
+  customers: ErpCustomer[];
+  vendors: ErpVendor[];
+  stock: ErpStockItem[];
+  defaultGstPct: number;
+  busy: boolean;
+  onIssue: (input: Parameters<typeof issueDocument>[0]) => Promise<IssueDocumentResult | null>;
+  peekNumber: (t: DocumentType) => Promise<string>;
+}) {
+  const [step, setStep] = useState(1);
+  const [docType, setDocType] = useState<DocumentType>('TAX_INVOICE');
+  const [partyId, setPartyId] = useState('');
+  const [partyName, setPartyName] = useState('');
+  const [partyGstin, setPartyGstin] = useState('');
+  const [placeOfSupply, setPlaceOfSupply] = useState('');
+  const [isInterstate, setIsInterstate] = useState(false);
+  const [freight, setFreight] = useState('');
+  const [loading, setLoading] = useState('');
+  const [discount, setDiscount] = useState('');
+  const [deductStock, setDeductStock] = useState(true);
+  const [bookUdhaar, setBookUdhaar] = useState(false);
+  const [lines, setLines] = useState<DraftLine[]>([emptyLine()]);
+  const [preview, setPreview] = useState('');
+  const [lastResult, setLastResult] = useState<IssueDocumentResult | null>(null);
+
+  const docCount = documents.length;
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const n = await peekNumber(docType);
+      if (!cancelled) setPreview(n);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [docType, peekNumber, docCount]);
+
+  const isChallan = docType === 'CHALLAN';
+  const isProforma = docType === 'PROFORMA';
+  const isPurchase = docType === 'PURCHASE_ORDER';
+  // Defaults follow the document's nature; a challan can be booked explicitly.
+  const willDeduct = isProforma || isPurchase ? false : deductStock;
+  const willBook = isProforma || isPurchase ? false : docType === 'TAX_INVOICE' || bookUdhaar;
+
+  const subtotal = lines.reduce((s, l) => s + num(l.quantity) * num(l.ratePerUnit), 0);
+  const taxable = subtotal + num(freight) + num(loading) - num(discount);
+  const gstRate = num(lines[0]?.gstRatePct) || defaultGstPct;
+  const gstTotal = (taxable * gstRate) / 100;
+  const grand = taxable + gstTotal;
+
+  const totalQty = (itemId: string) =>
+    lines.filter((l) => l.stockItemId === itemId).reduce((s, l) => s + num(l.quantity), 0);
+
+  function pickStockLine(key: string, stockItemId: string) {
+    const item = stock.find((s) => s.id === stockItemId);
+    setLines((prev) =>
+      prev.map((l) =>
+        l.key === key
+          ? {
+              ...l,
+              stockItemId,
+              description: item ? item.description : l.description,
+              hsn: item?.hsn ?? l.hsn,
+              uom: item?.uom ?? l.uom,
+            }
+          : l
+      )
+    );
+  }
+
+  const partyOptions: (ErpCustomer | ErpVendor)[] = isPurchase ? vendors : customers;
+  const step1Ready = partyName.trim().length > 1;
+  const step2Ready = lines.some((l) => l.description.trim() && num(l.quantity) > 0 && num(l.ratePerUnit) > 0);
+  const oversell = willDeduct
+    ? stock.find((s) => lines.some((l) => l.stockItemId === s.id) && totalQty(s.id) > s.quantity)
+    : undefined;
+
+  async function submit() {
+    const items = lines
+      .filter((l) => l.description.trim() && num(l.quantity) > 0 && num(l.ratePerUnit) > 0)
+      .map((l) => ({
+        description: l.description.trim(),
+        stockItemId: l.stockItemId || null,
+        hsn: l.hsn || null,
+        quantity: num(l.quantity),
+        uom: l.uom || 'MT',
+        ratePerUnit: num(l.ratePerUnit),
+        gstRatePct: num(l.gstRatePct) || defaultGstPct,
+      }));
+    const result = await onIssue({
+      docType,
+      customerId: isPurchase ? null : partyId || null,
+      vendorId: isPurchase ? partyId || null : null,
+      partyName,
+      partyGstin,
+      placeOfSupply,
+      isInterstate,
+      freightInr: num(freight),
+      loadingInr: num(loading),
+      discountInr: num(discount),
+      items,
+      deductStock: willDeduct,
+      postLedger: willBook,
+    });
+    if (result) {
+      setLastResult(result);
+      setLines([emptyLine()]);
+      setFreight('');
+      setLoading('');
+      setDiscount('');
+      setPartyId('');
+      setPartyName('');
+      setPartyGstin('');
+      setStep(1);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-sm font-bold text-white">Issue a 4-in-1 document</h2>
+          <div className="flex items-center gap-2 text-[10px] text-slate-400">
+            <span className={step >= 1 ? 'text-blue-300' : ''}>1 Party</span>
+            <span>›</span>
+            <span className={step >= 2 ? 'text-blue-300' : ''}>2 Lines</span>
+            <span>›</span>
+            <span className={step >= 3 ? 'text-blue-300' : ''}>3 Tax &amp; issue</span>
+          </div>
+        </div>
+
+        <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          {DOC_TYPES.map((t) => (
+            <button
+              key={t.key}
+              onClick={() => setDocType(t.key)}
+              className={`rounded-xl border p-3 text-left text-xs transition-colors ${
+                docType === t.key ? 'border-blue-500 bg-blue-950/40' : 'border-slate-800 hover:border-slate-600'
+              }`}
+            >
+              <div className="font-semibold text-slate-200">{t.label}</div>
+              <div className="mt-1 text-[10px] leading-snug text-slate-500">{t.blurb}</div>
+            </button>
+          ))}
+        </div>
+
+        <p className="mt-3 text-[11px] text-slate-500">
+          Next number: <span className="font-mono text-slate-300">{preview || '…'}</span>
+        </p>
+
+        {step === 1 && (
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <label className="text-xs">
+              <span className="mb-1 block text-slate-400">{isPurchase ? 'Vendor' : 'Party'}</span>
+              <select
+                value={partyId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setPartyId(id);
+                  const hit = partyOptions.find((p) => p.id === id);
+                  if (hit) {
+                    setPartyName(hit.name);
+                    setPartyGstin(hit.gstin ?? '');
+                    setPlaceOfSupply(('city' in hit ? hit.city : null) ?? '');
+                  }
+                }}
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white outline-none focus:border-blue-500"
+              >
+                <option value="">— pick or type below —</option>
+                {partyOptions.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Field label="Name on document" value={partyName} onChange={setPartyName} placeholder="e.g. Apex Infra" />
+            <Field label="Party GSTIN" value={partyGstin} onChange={setPartyGstin} placeholder="15 characters" />
+            <Field
+              label="Place of supply"
+              value={placeOfSupply}
+              onChange={setPlaceOfSupply}
+              placeholder="e.g. West Bengal"
+            />
+            <label className="flex items-end gap-2 pb-2 text-xs text-slate-300">
+              <input type="checkbox" checked={isInterstate} onChange={(e) => setIsInterstate(e.target.checked)} />
+              Interstate (IGST instead of CGST + SGST)
+            </label>
+          </div>
+        )}
+
+        {step === 2 && (
+          <div className="mt-4 space-y-3">
+            {lines.map((l) => {
+              const item = stock.find((s) => s.id === l.stockItemId);
+              const short = item ? totalQty(item.id) > item.quantity : false;
+              return (
+                <div key={l.key} className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
+                    <label className="text-[11px] lg:col-span-2">
+                      <span className="mb-1 block text-slate-400">Stock item</span>
+                      <select
+                        value={l.stockItemId}
+                        onChange={(e) => pickStockLine(l.key, e.target.value)}
+                        className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-white outline-none focus:border-blue-500"
+                      >
+                        <option value="">— free text line —</option>
+                        {stock.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.sku} · {s.description} ({s.quantity} {s.uom})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <Field
+                      label="Description"
+                      value={l.description}
+                      onChange={(v) => setLines((p) => p.map((x) => (x.key === l.key ? { ...x, description: v } : x)))}
+                      placeholder="e.g. TMT Bar 12mm"
+                      className="lg:col-span-2"
+                    />
+                    <Field
+                      label={`Qty ${l.uom}${item ? ` (${item.quantity} in stock)` : ''}`}
+                      value={l.quantity}
+                      onChange={(v) => setLines((p) => p.map((x) => (x.key === l.key ? { ...x, quantity: v } : x)))}
+                      numeric
+                    />
+                    <Field
+                      label="Rate / unit"
+                      value={l.ratePerUnit}
+                      onChange={(v) => setLines((p) => p.map((x) => (x.key === l.key ? { ...x, ratePerUnit: v } : x)))}
+                      numeric
+                    />
+                  </div>
+                  <div className="mt-2 flex items-center justify-between text-[10px]">
+                    <span className={short ? 'text-red-400' : 'text-slate-500'}>
+                      {item && short
+                        ? `Short by ${totalQty(item.id) - item.quantity} ${item.uom}`
+                        : `Line value ${inr(num(l.quantity) * num(l.ratePerUnit))}`}
+                    </span>
+                    {lines.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setLines((p) => p.filter((x) => x.key !== l.key))}
+                        className="inline-flex items-center gap-1 text-red-400 hover:text-red-300"
+                      >
+                        <Trash2 size={11} /> Remove
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setLines((p) => [...p, emptyLine()])}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:border-slate-500"
+            >
+              <Plus size={13} /> Add line
+            </button>
+          </div>
+        )}
+
+        {step === 3 && (
+          <div className="mt-4 space-y-4">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Field label="Freight ₹" value={freight} onChange={setFreight} numeric />
+              <Field label="Loading ₹" value={loading} onChange={setLoading} numeric />
+              <Field label="Discount ₹" value={discount} onChange={setDiscount} numeric />
+            </div>
+
+            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs">
+              <Row label="Subtotal" value={inr(subtotal)} />
+              <Row label={`GST @ ${gstRate}% ${isInterstate ? '(IGST)' : '(CGST + SGST)'}`} value={inr(gstTotal)} />
+              <Row label="Grand total" value={inr(grand)} strong />
+            </div>
+
+            <div className="space-y-2 text-xs text-slate-300">
+              {!isProforma && !isPurchase && (
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={deductStock} onChange={(e) => setDeductStock(e.target.checked)} />
+                  Deduct stock through a movement
+                </label>
+              )}
+              {isChallan && (
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={bookUdhaar} onChange={(e) => setBookUdhaar(e.target.checked)} />
+                  Also post the udhaar voucher (a challan normally does not create a receivable)
+                </label>
+              )}
+              <p className="text-[10px] text-slate-500">
+                Effects: document {willDeduct ? '+ stock deduction ' : ''}
+                {willBook ? '+ balanced udhaar voucher' : 'and no ledger voucher'}
+                {oversell ? ` · ⚠ only ${oversell.quantity} ${oversell.uom} of ${oversell.sku} in stock` : ''}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void submit()}
+              disabled={busy || !step1Ready || !step2Ready || Boolean(oversell)}
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+            >
+              {busy ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />} Issue{' '}
+              {preview || 'document'}
+            </button>
+          </div>
+        )}
+
+        <div className="mt-5 flex items-center justify-between border-t border-slate-800 pt-4">
+          <button
+            type="button"
+            onClick={() => setStep((s) => Math.max(1, s - 1))}
+            disabled={step === 1}
+            className="rounded-xl border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:border-slate-500 disabled:opacity-40"
+          >
+            Back
+          </button>
+          <button
+            type="button"
+            onClick={() => setStep((s) => Math.min(3, s + 1))}
+            disabled={step === 3 || (step === 1 ? !step1Ready : !step2Ready)}
+            className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-40"
+          >
+            Next
+          </button>
+        </div>
+      </section>
+
+      {lastResult && (
+        <section className="rounded-2xl border border-emerald-800 bg-emerald-950/30 p-5 text-xs text-emerald-200">
+          <h3 className="font-bold">{lastResult.document.docNumber} issued</h3>
+          <p className="mt-1 text-emerald-300/90">
+            {lastResult.document.docType} · {inr(lastResult.document.grandTotalInr)} ·{' '}
+            {lastResult.document.partyName ?? '—'}
+          </p>
+          {lastResult.stockMovements.length > 0 && (
+            <ul className="mt-2 space-y-0.5 font-mono text-[11px] text-emerald-300/80">
+              {lastResult.stockMovements.map((m) => (
+                <li key={m.stockItemId}>
+                  −{m.quantity} {m.sku || m.stockItemId} → balance {m.balanceAfter ?? '—'}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-2">
+            {lastResult.ledgerPosted
+              ? `${lastResult.ledgerPosted}-line balanced udhaar voucher posted.`
+              : 'No ledger voucher — nothing booked to the khata.'}
+          </p>
+          {lastResult.notes.map((n) => (
+            <p key={n} className="mt-1 text-amber-300/90">
+              {n}
+            </p>
+          ))}
+        </section>
+      )}
+
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+        <h2 className="text-sm font-bold text-white">Issued documents</h2>
+        {documents.length === 0 ? (
+          <p className="mt-2 text-xs text-slate-500">Nothing issued yet.</p>
+        ) : (
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-left text-xs text-slate-300">
+              <thead className="border-b border-slate-800 text-[10px] uppercase text-slate-500">
+                <tr>
+                  <th className="py-2 pr-4">Number</th>
+                  <th className="py-2 pr-4">Type</th>
+                  <th className="py-2 pr-4">Date</th>
+                  <th className="py-2 pr-4">Party</th>
+                  <th className="py-2 pr-4 text-right">Taxable</th>
+                  <th className="py-2 text-right">Total</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60">
+                {documents.map((d) => (
+                  <tr key={d.id}>
+                    <td className="py-2 pr-4 font-mono text-slate-400">{d.docNumber}</td>
+                    <td className="py-2 pr-4">{d.docType}</td>
+                    <td className="py-2 pr-4 font-mono text-slate-500">{d.docDate}</td>
+                    <td className="py-2 pr-4">{d.partyName ?? '—'}</td>
+                    <td className="py-2 pr-4 text-right font-mono">{inr(d.subtotalInr)}</td>
+                    <td className="py-2 text-right font-mono text-slate-100">{inr(d.grandTotalInr)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/* --------------------------------------------------------------------- stock */
+
+function StockTab({
+  stock,
+  busy,
+  onAdd,
+  onMove,
+}: {
+  stock: ErpStockItem[];
+  busy: boolean;
+  onAdd: (input: {
+    sku: string;
+    description: string;
+    grade?: string;
+    hsn?: string;
+    uom?: string;
+    quantity?: number;
+    reorderLevel?: number;
+    avgCostPerUnit?: number;
+  }) => Promise<unknown>;
+  onMove: (input: {
+    stockItemId: string;
+    movementType: 'IN' | 'OUT' | 'ADJUST';
+    quantityDelta: number;
+    reason?: string;
+  }) => Promise<unknown>;
+}) {
+  const [item, setItem] = useState({
+    sku: '',
+    description: '',
+    grade: '',
+    hsn: '',
+    uom: 'MT',
+    quantity: '',
+    reorderLevel: '',
+    avgCostPerUnit: '',
+  });
+  const [move, setMove] = useState({
+    stockItemId: '',
+    movementType: 'IN' as 'IN' | 'OUT' | 'ADJUST',
+    quantity: '',
+    reason: '',
+  });
+
+  return (
+    <div className="space-y-6">
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+        <h2 className="text-sm font-bold text-white">Stock on hand</h2>
+        {stock.length === 0 ? (
+          <p className="mt-2 text-xs text-slate-500">No stock items yet — add one below with its opening quantity.</p>
+        ) : (
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-left text-xs text-slate-300">
+              <thead className="border-b border-slate-800 text-[10px] uppercase text-slate-500">
+                <tr>
+                  <th className="py-2 pr-4">SKU</th>
+                  <th className="py-2 pr-4">Description</th>
+                  <th className="py-2 pr-4">Grade</th>
+                  <th className="py-2 pr-4 text-right">Qty</th>
+                  <th className="py-2 pr-4 text-right">Reorder</th>
+                  <th className="py-2 text-right">Value</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60">
+                {stock.map((s) => (
+                  <tr key={s.id}>
+                    <td className="py-2 pr-4 font-mono text-slate-400">{s.sku}</td>
+                    <td className="py-2 pr-4">
+                      {s.description} <span className="text-slate-500">· {s.uom}</span>
+                    </td>
+                    <td className="py-2 pr-4 text-slate-500">{s.grade ?? '—'}</td>
+                    <td
+                      className={`py-2 pr-4 text-right font-mono ${
+                        s.quantity <= s.reorderLevel ? 'text-amber-300' : 'text-slate-100'
+                      }`}
+                    >
+                      {s.quantity}
+                    </td>
+                    <td className="py-2 pr-4 text-right font-mono text-slate-500">{s.reorderLevel}</td>
+                    <td className="py-2 text-right font-mono">{inr(s.quantity * s.avgCostPerUnit)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="grid gap-4 lg:grid-cols-2">
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+          <h2 className="text-sm font-bold text-white">Add a stock item</h2>
+          <form
+            className="mt-3 space-y-3"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!item.sku.trim() || !item.description.trim() || busy) return;
+              await onAdd({
+                sku: item.sku,
+                description: item.description,
+                grade: item.grade || undefined,
+                hsn: item.hsn || undefined,
+                uom: item.uom || 'MT',
+                quantity: num(item.quantity),
+                reorderLevel: num(item.reorderLevel),
+                avgCostPerUnit: num(item.avgCostPerUnit),
+              });
+              setItem({
+                sku: '',
+                description: '',
+                grade: '',
+                hsn: '',
+                uom: 'MT',
+                quantity: '',
+                reorderLevel: '',
+                avgCostPerUnit: '',
+              });
+            }}
+          >
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="SKU" value={item.sku} onChange={(v) => setItem({ ...item, sku: v })} placeholder="e.g. TMT12" />
+              <Field label="UOM" value={item.uom} onChange={(v) => setItem({ ...item, uom: v })} placeholder="MT / PCS / KG" />
+              <Field
+                label="Description"
+                value={item.description}
+                onChange={(v) => setItem({ ...item, description: v })}
+                placeholder="e.g. TMT Bar 12mm Fe500D"
+              />
+              <Field label="Grade" value={item.grade} onChange={(v) => setItem({ ...item, grade: v })} placeholder="e.g. Fe500D" />
+              <Field label="HSN" value={item.hsn} onChange={(v) => setItem({ ...item, hsn: v })} placeholder="e.g. 7214" />
+              <Field label="Opening qty" value={item.quantity} onChange={(v) => setItem({ ...item, quantity: v })} numeric />
+              <Field
+                label="Reorder level"
+                value={item.reorderLevel}
+                onChange={(v) => setItem({ ...item, reorderLevel: v })}
+                numeric
+              />
+              <Field
+                label="Avg cost / unit ₹"
+                value={item.avgCostPerUnit}
+                onChange={(v) => setItem({ ...item, avgCostPerUnit: v })}
+                numeric
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={busy || !item.sku.trim() || !item.description.trim()}
+              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+            >
+              {busy ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />} Save stock item
+            </button>
+            <p className="text-[10px] text-slate-500">
+              Opening quantity is posted as a movement, never written straight onto the balance.
+            </p>
+          </form>
+        </div>
+
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+          <h2 className="text-sm font-bold text-white">Post a movement</h2>
+          <form
+            className="mt-3 space-y-3"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!move.stockItemId || busy || num(move.quantity) === 0) return;
+              await onMove({
+                stockItemId: move.stockItemId,
+                movementType: move.movementType,
+                quantityDelta: move.movementType === 'OUT' ? -Math.abs(num(move.quantity)) : num(move.quantity),
+                reason: move.reason || undefined,
+              });
+              setMove({ stockItemId: '', movementType: 'IN', quantity: '', reason: '' });
+            }}
+          >
+            <label className="block text-xs">
+              <span className="mb-1 block text-slate-400">Stock item</span>
+              <select
+                value={move.stockItemId}
+                onChange={(e) => setMove({ ...move, stockItemId: e.target.value })}
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white outline-none focus:border-blue-500"
+              >
+                <option value="">— pick an item —</option>
+                {stock.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.sku} · {s.description} ({s.quantity} {s.uom})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-xs">
+                <span className="mb-1 block text-slate-400">Type</span>
+                <select
+                  value={move.movementType}
+                  onChange={(e) => setMove({ ...move, movementType: e.target.value as 'IN' | 'OUT' | 'ADJUST' })}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white outline-none focus:border-blue-500"
+                >
+                  <option value="IN">IN — received</option>
+                  <option value="OUT">OUT — despatched</option>
+                  <option value="ADJUST">ADJUST — correction</option>
+                </select>
+              </label>
+              <Field label="Quantity" value={move.quantity} onChange={(v) => setMove({ ...move, quantity: v })} numeric />
+            </div>
+            <Field
+              label="Reason / reference"
+              value={move.reason}
+              onChange={(v) => setMove({ ...move, reason: v })}
+              placeholder="e.g. Mill receipt 4451"
+            />
+            <button
+              type="submit"
+              disabled={busy || !move.stockItemId || num(move.quantity) === 0}
+              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+            >
+              {busy ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />} Post movement
+            </button>
+            <p className="text-[10px] text-slate-500">
+              Movements are append-only. A mistake is corrected with an opposite movement, not by editing.
+            </p>
+          </form>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ settings */
+
+function SettingsTab({
+  merchant,
+  members,
+  vendors,
+  busy,
+  onAddVendor,
+}: {
+  merchant: ErpSnapshot['merchant'];
+  members: ErpMember[];
+  vendors: ErpVendor[];
+  busy: boolean;
+  onAddVendor: (input: {
+    name: string;
+    millName?: string;
+    category?: string;
+    city?: string;
+    gstin?: string;
+    phone?: string;
+  }) => Promise<unknown>;
+}) {
+  const [form, setForm] = useState({ name: '', millName: '', category: '', city: '', gstin: '', phone: '' });
+
+  return (
+    <div className="space-y-6">
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+        <h2 className="text-sm font-bold text-white">Merchant profile</h2>
+        {!merchant ? (
+          <p className="mt-2 text-xs text-slate-500">No tenant yet — it is created on first use.</p>
+        ) : (
+          <dl className="mt-3 grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
+            <Info label="Legal name" value={merchant.legalName} />
+            <Info label="Brand" value={merchant.brandName ?? '—'} />
+            <Info label="GSTIN" value={merchant.gstin ?? '—'} mono />
+            <Info label="PAN" value={merchant.pan ?? '—'} mono />
+            <Info label="Phone" value={merchant.phone ?? '—'} />
+            <Info label="Email" value={merchant.email ?? '—'} />
+            <Info label="City" value={merchant.city ?? '—'} />
+            <Info label="State" value={merchant.state ?? '—'} />
+            <Info label="Pincode" value={merchant.pincode ?? '—'} mono />
+            <Info label="Invoice prefix" value={merchant.invoicePrefix} mono />
+            <Info label="Default GST" value={`${merchant.defaultGstPct}%`} />
+          </dl>
+        )}
+        <p className="mt-3 text-[10px] text-slate-500">
+          These details feed the bill generator — the sender is never hardcoded into the app.
+        </p>
+      </section>
+
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+        <h2 className="text-sm font-bold text-white">Team &amp; access</h2>
+        {members.length === 0 ? (
+          <p className="mt-2 text-xs text-slate-500">No members yet.</p>
+        ) : (
+          <ul className="mt-3 divide-y divide-slate-800/70">
+            {members.map((m) => (
+              <li key={m.userId} className="flex items-center justify-between py-2.5 text-xs">
+                <span className="font-mono text-[11px] text-slate-400">
+                  {m.userId.slice(0, 8)}…{m.userId.slice(-4)}
+                </span>
+                <span className="rounded-full border border-slate-700 px-2 py-0.5 font-mono text-[10px] text-slate-300">
+                  {m.role.toUpperCase()}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="mt-2 text-[10px] text-slate-500">
+          Roles are the access model — the database enforces them, so a role change is a real change.
+        </p>
+      </section>
+
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+        <h2 className="flex items-center gap-2 text-sm font-bold text-white">
+          <Plus size={14} className="text-blue-400" /> Add a vendor / mill
+        </h2>
+        <form
+          className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!form.name.trim() || busy) return;
+            await onAddVendor(form);
+            setForm({ name: '', millName: '', category: '', city: '', gstin: '', phone: '' });
+          }}
+        >
+          <Field label="Vendor name" value={form.name} onChange={(v) => setForm({ ...form, name: v })} placeholder="e.g. Shyam Metalics" />
+          <Field label="Mill" value={form.millName} onChange={(v) => setForm({ ...form, millName: v })} placeholder="e.g. Shyam Metalics Ltd" />
+          <Field label="Category" value={form.category} onChange={(v) => setForm({ ...form, category: v })} placeholder="e.g. TMT / Structural" />
+          <Field label="City" value={form.city} onChange={(v) => setForm({ ...form, city: v })} placeholder="e.g. Sambalpur" />
+          <Field label="GSTIN" value={form.gstin} onChange={(v) => setForm({ ...form, gstin: v })} placeholder="15 characters" />
+          <Field label="Phone" value={form.phone} onChange={(v) => setForm({ ...form, phone: v })} placeholder="+91 …" />
+          <div className="flex items-end lg:col-span-3">
+            <button
+              type="submit"
+              disabled={busy || !form.name.trim()}
+              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+            >
+              {busy ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />} Save vendor
+            </button>
+          </div>
+        </form>
+        <p className="mt-2 text-[10px] text-slate-500">
+          Vendors appear in the purchase-order party picker.
+        </p>
+      </section>
+
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+        <h2 className="text-sm font-bold text-white">Vendors / mills</h2>
+        {vendors.length === 0 ? (
+          <p className="mt-2 text-xs text-slate-500">No vendors yet.</p>
+        ) : (
+          <ul className="mt-3 divide-y divide-slate-800/70">
+            {vendors.map((v) => (
+              <li key={v.id} className="flex items-center justify-between py-2.5 text-xs">
+                <span className="text-slate-300">
+                  {v.name}
+                  {v.millName ? <span className="text-slate-500"> · {v.millName}</span> : null}
+                </span>
+                <span className="font-mono text-slate-400">{inr(v.duesOwedInr)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------- atoms */
+
+function Field({
+  label,
+  value,
+  onChange,
+  placeholder,
+  numeric,
+  className,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  numeric?: boolean;
+  className?: string;
+}) {
+  return (
+    <label className={`block text-xs ${className ?? ''}`}>
+      <span className="mb-1 block text-slate-400">{label}</span>
+      <input
+        type={numeric ? 'number' : 'text'}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white outline-none placeholder:text-slate-600 focus:border-blue-500"
+      />
+    </label>
+  );
+}
+
+function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <div className="flex items-center justify-between py-0.5">
+      <span className="text-slate-400">{label}</span>
+      <span className={`font-mono ${strong ? 'font-bold text-slate-100' : 'text-slate-300'}`}>{value}</span>
+    </div>
+  );
+}
+
+function Info({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+  return (
+    <div>
+      <dt className="text-[10px] uppercase tracking-wide text-slate-500">{label}</dt>
+      <dd className={`mt-0.5 text-slate-200 ${mono ? 'font-mono' : ''}`}>{value}</dd>
     </div>
   );
 }

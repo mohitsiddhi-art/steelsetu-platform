@@ -5,8 +5,10 @@ import {
   addStockItemAction,
   addVendorAction,
   createErpDocumentAction,
+  issueDocumentAction,
   listMembersAction,
   loadCrmSnapshotAction,
+  loadMerchantAction,
   peekDocumentNumberAction,
   postLedgerAction,
   postStockMovementAction,
@@ -20,7 +22,10 @@ import type {
   ErpSnapshot,
   ErpStockItem,
   ErpVendor,
+  IssueDocumentInput,
+  IssueDocumentResult,
   LedgerLine,
+  Merchant,
   MovementType,
   Result,
 } from '@/services/erpService';
@@ -48,7 +53,10 @@ export type {
   ErpSnapshot,
   ErpStockItem,
   ErpVendor,
+  IssueDocumentInput,
+  IssueDocumentResult,
   LedgerLine,
+  Merchant,
   MovementType,
   Result,
 };
@@ -71,6 +79,19 @@ export async function loadCrmSnapshot(): Promise<ErpSnapshot> {
 /** The tenant's members and their roles (read-only). */
 export async function loadMembers(): Promise<ErpMember[]> {
   return listMembersAction();
+}
+
+/** The caller's own merchant profile (bootstrap-if-missing) — for the bill generator. */
+export async function loadMerchant(): Promise<Merchant | null> {
+  return loadMerchantAction();
+}
+
+/**
+ * The 3-tap 4-in-1 issue: document + items + stock deduction + balanced udhaar
+ * voucher, all scoped to the caller's own tenant.
+ */
+export async function issueDocument(input: IssueDocumentInput): Promise<Result<IssueDocumentResult>> {
+  return issueDocumentAction(input);
 }
 
 export async function addCustomer(input: {

@@ -16,6 +16,7 @@ import {
   CheckCircle,
 } from 'lucide-react';
 import { formatInr, formatTons } from '@/lib/format';
+import { loadMerchant } from '@/services/crmService';
 
 interface LineItem {
   id: string;
@@ -31,9 +32,9 @@ export default function BillGeneratorPage() {
   const [docType, setDocType] = useState<'TAX_INVOICE' | 'PROFORMA' | 'PURCHASE_ORDER' | 'CHALLAN'>('TAX_INVOICE');
   const [statutoryCopy, setStatutoryCopy] = useState<'ORIGINAL' | 'DUPLICATE' | 'TRIPLICATE'>('ORIGINAL');
 
-  // Company Details (Sender) — deliberately blank: the operator's identity and
-  // financial credentials must never be prefilled onto every user's document.
-  // (Wiring these from the merchant record is the next step.)
+  // Company Details (Sender) — start blank and fill from the signed-in
+  // merchant. No operator identity or financial credential is baked into the
+  // bundle, and only fields the user has not touched get populated.
   const [companyName, setCompanyName] = useState('');
   const [tagline, setTagline] = useState('');
   const [address, setAddress] = useState('');
@@ -49,6 +50,41 @@ export default function BillGeneratorPage() {
   const [bankName, setBankName] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
   const [ifscCode, setIfscCode] = useState('');
+
+  // Sender identity is read from the caller's own merchant tenant (Module 3).
+  // A visitor who is not signed in, or has no tenant yet, simply types their
+  // own details: nothing is hardcoded, and nothing is cached in the browser.
+  const [senderStatus, setSenderStatus] = useState<'loading' | 'loaded' | 'none'>('loading');
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const merchant = await loadMerchant();
+        if (cancelled) return;
+        if (!merchant) {
+          setSenderStatus('none');
+          return;
+        }
+        // `v || …` so a value the user already typed is never overwritten.
+        setCompanyName((v) => v || merchant.legalName);
+        setTagline((v) => v || merchant.brandName || '');
+        setAddress((v) => v || merchant.address || '');
+        setCity((v) => v || merchant.city || '');
+        setPincode((v) => v || merchant.pincode || '');
+        setGstin((v) => v || merchant.gstin || '');
+        setPan((v) => v || merchant.pan || '');
+        setPhone((v) => v || merchant.phone || '');
+        setEmail((v) => v || merchant.email || '');
+        setSenderStatus('loaded');
+      } catch {
+        if (!cancelled) setSenderStatus('none');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Buyer Details (Recipient)
   const [buyerName, setBuyerName] = useState('M/s. Bengal Infra & Builders Pvt Ltd');
@@ -251,6 +287,13 @@ export default function BillGeneratorPage() {
             <h3 className="text-sm font-bold text-white flex items-center gap-2">
               <Building2 className="w-4 h-4 text-blue-400" /> 1. Company Details &amp; Logo
             </h3>
+            <p className="text-[10px] leading-snug text-slate-500">
+              {senderStatus === 'loading'
+                ? 'Loading your merchant profile…'
+                : senderStatus === 'loaded'
+                  ? 'Filled from your trade-desk merchant profile — edit any field to override it.'
+                  : 'Sign in to your trade desk to fill these automatically, or type them here.'}
+            </p>
             <div className="space-y-3 text-xs">
               <div>
                 <label className="text-slate-400 block mb-1">Company Name</label>

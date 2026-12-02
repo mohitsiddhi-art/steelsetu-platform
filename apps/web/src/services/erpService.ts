@@ -668,6 +668,21 @@ const TYPE_CODE: Record<DocumentType, string> = {
 };
 
 /**
+ * Document type → ledger voucher type.
+ *
+ * The database constrains `ledger_entries.voucher_type` to
+ * SALES / PURCHASE / RECEIPT / PAYMENT / JOURNAL / CREDIT_NOTE / DEBIT_NOTE /
+ * OPENING — a document type like `TAX_INVOICE` is rejected, so the two
+ * vocabularies must be mapped rather than passed through.
+ */
+const VOUCHER_TYPE: Record<DocumentType, string> = {
+  TAX_INVOICE: 'SALES',
+  CHALLAN: 'SALES',
+  PURCHASE_ORDER: 'PURCHASE',
+  PROFORMA: 'JOURNAL',
+};
+
+/**
  * Next sequential number for a document type inside the caller's tenant, e.g.
  * `SS-INV-0007`. Sequential per merchant+type; the table's UNIQUE constraint is
  * the final guard if two numbers are minted at once.
@@ -835,4 +850,199 @@ export async function createDocument(input: {
   }
 
   return { ok: false, error: 'Could not allocate a document number. Please retry.' };
+}
+
+export interface IssueDocumentInput {
+  docType: DocumentType;
+  docDate?: string | null;
+  dueDate?: string | null;
+  customerId?: string | null;
+  vendorId?: string | null;
+  partyName?: string | null;
+  partyGstin?: string | null;
+  placeOfSupply?: string | null;
+  isInterstate?: boolean;
+  freightInr?: number;
+  loadingInr?: number;
+  discountInr?: number;
+  notes?: string | null;
+  items: DocumentItemInput[];
+  /** Default true. Deducts each line's stock through an OUT movement. */
+  deductStock?: boolean;
+  /**
+   * Post the double-entry udhaar voucher. Defaults to true for a TAX_INVOICE
+   * only: a delivery challan moves goods but does not by itself create a
+   * receivable, so booking both would double-count the udhaar once the invoice
+   * follows. Pass `true` explicitly to book a challan as a billing event.
+   */
+  postLedger?: boolean;
+}
+
+export interface IssueDocumentResult {
+  document: ErpDocument;
+  stockMovements: { stockItemId: string; sku: string; quantity: number; balanceAfter: number | null }[];
+  ledgerPosted: number;
+  notes: string[];
+}
+
+/**
+ * The 3-tap 4-in-1 issue: document + line items + stock deduction + udhaar
+ * ledger, in one call.
+ *
+ * Order matters and each step stays separately auditable:
+ *   1. `createDocument` stores the document and its lines with the totals
+ *      computed once (an issued bill never re-prices itself);
+ *   2. every line carrying a stock item posts an OUT `stock_movements` row, so
+ *      the trigger — not this code — owns `stock_items.quantity`;
+ *   3. a balanced double-entry voucher (party debit / sales credit) is appended.
+ *
+ * Stock is checked *before* anything is written, so an oversell fails cleanly
+ * instead of leaving a negative balance behind. Nothing is ever updated or
+ * deleted: a correction is a new, opposite document/voucher.
+ */
+export async function issueDocument(input: IssueDocumentInput): Promise<Result<IssueDocumentResult>> {
+  const merchant = await bootstrapMerchant();
+  if (!merchant.ok || !merchant.data) return { ok: false, error: merchant.error ?? 'No tenant.' };
+
+  const items = (input.items ?? []).filter((i) => i && i.description?.trim());
+  if (items.length === 0) return { ok: false, error: 'Add at least one line item.' };
+
+  const deductStock = input.deductStock !== false;
+  const postLedger = input.postLedger ?? input.docType === 'TAX_INVOICE';
+
+  // --- Pre-flight: refuse an oversell before writing anything. --------------
+  const warnings: string[] = [];
+  if (deductStock) {
+    const stock = await listStockItems();
+    const byId = new Map(stock.map((s) => [s.id, s]));
+    const wanted = new Map<string, number>();
+    for (const item of items) {
+      if (!item.stockItemId) continue;
+      wanted.set(item.stockItemId, round2((wanted.get(item.stockItemId) ?? 0) + num(item.quantity)));
+    }
+    for (const [stockItemId, qty] of wanted) {
+      const row = byId.get(stockItemId);
+      if (!row) return { ok: false, error: 'One of the selected stock items no longer exists.' };
+      if (qty > row.quantity) {
+        return {
+          ok: false,
+          error: `Only ${row.quantity} ${row.uom} of ${row.sku} is in stock, but ${qty} ${row.uom} is on this document.`,
+        };
+      }
+    }
+  } else {
+    warnings.push('Stock was not deducted for this document.');
+  }
+
+  // --- 1. Document + line items. -------------------------------------------
+  const created = await createDocument({
+    docType: input.docType,
+    docDate: input.docDate,
+    dueDate: input.dueDate,
+    customerId: input.customerId,
+    vendorId: input.vendorId,
+    partyName: input.partyName,
+    partyGstin: input.partyGstin,
+    placeOfSupply: input.placeOfSupply,
+    isInterstate: input.isInterstate,
+    freightInr: input.freightInr,
+    loadingInr: input.loadingInr,
+    discountInr: input.discountInr,
+    notes: input.notes,
+    items,
+  });
+  if (!created.ok || !created.data) return { ok: false, error: created.error ?? 'Could not create the document.' };
+  const document = created.data;
+
+  // --- 2. Stock deduction. -------------------------------------------------
+  const stockMovements: IssueDocumentResult['stockMovements'] = [];
+  if (deductStock) {
+    const stock = await listStockItems();
+    const byId = new Map(stock.map((s) => [s.id, s]));
+    for (const item of items) {
+      if (!item.stockItemId) continue;
+      const qty = num(item.quantity);
+      if (qty === 0) continue;
+      const moved = await postStockMovement({
+        stockItemId: item.stockItemId,
+        movementType: 'OUT',
+        quantityDelta: -qty,
+        documentId: document.id,
+        reason: `${document.docNumber} ${document.docType}`,
+      });
+      if (!moved.ok) {
+        return {
+          ok: false,
+          error: `Document ${document.docNumber} was created, but stock deduction failed: ${moved.error} Post a correcting movement rather than editing it.`,
+        };
+      }
+      stockMovements.push({
+        stockItemId: item.stockItemId,
+        sku: byId.get(item.stockItemId)?.sku ?? '',
+        quantity: qty,
+        balanceAfter: moved.data?.balanceAfter ?? null,
+      });
+    }
+  }
+
+  // --- 3. Balanced udhaar voucher. -----------------------------------------
+  let ledgerPosted = 0;
+  if (postLedger && document.grandTotalInr > 0) {
+    const isPurchase = document.docType === 'PURCHASE_ORDER';
+    // Direction matters: a sale debits the party and credits sales, a purchase
+    // is the mirror image and must not be booked as revenue.
+    const lines: LedgerLine[] = isPurchase
+      ? [
+          {
+            accountType: 'purchase',
+            partyName: document.partyName,
+            debitInr: document.grandTotalInr,
+            narration: 'Purchase',
+          },
+          {
+            accountType: 'vendor',
+            partyId: input.vendorId ?? null,
+            partyName: document.partyName,
+            creditInr: document.grandTotalInr,
+            narration: 'Payable',
+          },
+        ]
+      : [
+          {
+            accountType: 'customer',
+            partyId: input.customerId ?? null,
+            partyName: document.partyName,
+            debitInr: document.grandTotalInr,
+            narration: 'Receivable',
+          },
+          {
+            accountType: 'sales',
+            partyName: document.partyName,
+            creditInr: document.grandTotalInr,
+            narration: 'Sales',
+          },
+        ];
+
+    const ledger = await postLedgerEntries({
+      voucherType: VOUCHER_TYPE[document.docType] ?? 'JOURNAL',
+      voucherRef: document.docNumber,
+      documentId: document.id,
+      entryDate: document.docDate,
+      narration: `${document.docNumber} — ${document.partyName ?? 'party'}`,
+      lines,
+    });
+    if (!ledger.ok) {
+      return {
+        ok: false,
+        error: `Document ${document.docNumber} was created, but the ledger voucher failed: ${ledger.error} Post a correcting voucher rather than editing it.`,
+      };
+    }
+    ledgerPosted = ledger.data?.posted ?? 0;
+  } else if (!postLedger) {
+    warnings.push('No ledger voucher was posted, so this document does not appear in the udhaar khata.');
+  } else {
+    warnings.push('The document total was zero, so no ledger voucher was needed.');
+  }
+
+  return { ok: true, data: { document, stockMovements, ledgerPosted, notes: warnings } };
 }

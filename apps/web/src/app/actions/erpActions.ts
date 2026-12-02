@@ -9,14 +9,19 @@ import {
   ErpSnapshot,
   ErpStockItem,
   ErpVendor,
+  IssueDocumentInput,
+  IssueDocumentResult,
   LedgerLine,
+  Merchant,
   MovementType,
   Result,
+  bootstrapMerchant,
   createCustomer,
   createDocument,
   createStockItem,
   createVendor,
   getSnapshot,
+  issueDocument,
   listMembers,
   nextDocumentNumber,
   postLedgerEntries,
@@ -38,6 +43,17 @@ export async function loadCrmSnapshotAction(): Promise<ErpSnapshot> {
 
 export async function listMembersAction(): Promise<ErpMember[]> {
   return listMembers();
+}
+
+/**
+ * The caller's own merchant profile (bootstrap-if-missing).
+ *
+ * Used by the standalone bill generator to prefill the *sender* from the real
+ * tenant instead of shipping someone's identity in the bundle.
+ */
+export async function loadMerchantAction(): Promise<Merchant | null> {
+  const merchant = await bootstrapMerchant();
+  return merchant.ok ? merchant.data ?? null : null;
 }
 
 export async function addCustomerAction(input: {
@@ -119,4 +135,12 @@ export async function createErpDocumentAction(input: {
   items: DocumentItemInput[];
 }): Promise<Result<ErpDocument>> {
   return createDocument(input);
+}
+
+/**
+ * The 3-tap 4-in-1 issue: document + items + stock deduction + balanced udhaar
+ * voucher. All four effects are merchant-scoped by the caller's session.
+ */
+export async function issueDocumentAction(input: IssueDocumentInput): Promise<Result<IssueDocumentResult>> {
+  return issueDocument(input);
 }
