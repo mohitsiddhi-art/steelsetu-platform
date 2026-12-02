@@ -19,6 +19,7 @@ import QuestionCard from './QuestionCard';
 import ConvertToRfqModal from './ConvertToRfqModal';
 import AskQuestionForm from './AskQuestionForm';
 import PostBuyRequirementForm from './PostBuyRequirementForm';
+import ReportButton from './ReportButton';
 import { TrendingUp, ShieldCheck, Search, Zap, Truck } from 'lucide-react';
 
 export default function CommunityFeed() {
@@ -189,6 +190,9 @@ export default function CommunityFeed() {
                     <div className="flex justify-between items-center text-[11px] text-slate-400 font-mono border-t border-white/5 pt-2">
                       <span>Location: <strong className="text-slate-200">{buy.location}</strong></span>
                       <span>Target: <strong className="text-amber-400">{buy.targetPrice}</strong></span>
+                    </div>
+                    <div className="mt-2 flex justify-end">
+                      <ReportButton targetType="buy_requirement" targetId={buy.id} />
                     </div>
                   </div>
 

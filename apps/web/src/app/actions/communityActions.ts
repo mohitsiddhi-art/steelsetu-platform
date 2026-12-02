@@ -58,6 +58,10 @@ const LIMITS = {
 
 const MAX_LINKS = 2;
 
+/** Light submission guardrails, enforced server-side before any insert. */
+const RATE_LIMIT = { windowMinutes: 2, maxPosts: 4 } as const;
+const DUPLICATE_WINDOW_MINUTES = 10;
+
 function countLinks(text: string): number {
   const matches = text.match(/https?:\/\//gi);
   return matches ? matches.length : 0;
@@ -70,6 +74,46 @@ function clean(text: string): string {
 
 function tooManyLinks(text: string): boolean {
   return countLinks(text) > MAX_LINKS;
+}
+
+/** A URL in a title is almost always spam — reject it outright. */
+function hasUrl(text: string): boolean {
+  return /https?:\/\//i.test(text);
+}
+
+type ServerClient = Awaited<ReturnType<typeof createSupabaseServerClient>>;
+type GuardedTable = 'community_questions' | 'community_answers' | 'community_buy_requirements';
+
+function windowStart(minutes: number): string {
+  return new Date(Date.now() - minutes * 60_000).toISOString();
+}
+
+/**
+ * True when the caller has posted more than the allowed number of rows in the
+ * recent window. Fail-open on a read error: a transient query failure must
+ * never block a legitimate post.
+ */
+async function tooFrequent(
+  supabase: ServerClient,
+  table: GuardedTable,
+  userId: string
+): Promise<boolean> {
+  const { count, error } = await supabase
+    .from(table)
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', userId)
+    .gte('created_at', windowStart(RATE_LIMIT.windowMinutes));
+
+  if (error) return false;
+  return (count ?? 0) >= RATE_LIMIT.maxPosts;
+}
+
+/** True when the same user already posted identical text recently. */
+async function recentDuplicate(
+  result: { count: number | null; error: unknown }
+): Promise<boolean> {
+  if (result.error) return false;
+  return (result.count ?? 0) > 0;
 }
 
 interface AuthorContext {
@@ -159,6 +203,21 @@ export async function createQuestionAction(
   if (tooManyLinks(content)) {
     return { ok: false, field: 'content', error: `Please keep links to ${MAX_LINKS} or fewer.` };
   }
+  if (hasUrl(title)) {
+    return { ok: false, field: 'title', error: 'Please keep links out of the question title.' };
+  }
+  if (await tooFrequent(supabase, 'community_questions', userId)) {
+    return { ok: false, error: 'You are posting too quickly. Please wait a moment and try again.' };
+  }
+  const duplicateQuestion = await supabase
+    .from('community_questions')
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', userId)
+    .eq('title', title)
+    .gte('created_at', windowStart(DUPLICATE_WINDOW_MINUTES));
+  if (await recentDuplicate(duplicateQuestion)) {
+    return { ok: false, error: 'You already posted this question recently.' };
+  }
 
   const { data, error } = await supabase
     .from('community_questions')
@@ -214,6 +273,18 @@ export async function createAnswerAction(
   }
   if (tooManyLinks(content)) {
     return { ok: false, field: 'content', error: `Please keep links to ${MAX_LINKS} or fewer.` };
+  }
+  if (await tooFrequent(supabase, 'community_answers', userId)) {
+    return { ok: false, error: 'You are posting too quickly. Please wait a moment and try again.' };
+  }
+  const duplicateAnswer = await supabase
+    .from('community_answers')
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', userId)
+    .eq('content', content)
+    .gte('created_at', windowStart(DUPLICATE_WINDOW_MINUTES));
+  if (await recentDuplicate(duplicateAnswer)) {
+    return { ok: false, error: 'You already posted this answer recently.' };
   }
 
   const { data, error } = await supabase
@@ -286,6 +357,18 @@ export async function createBuyRequirementAction(
   if (tooManyLinks(requirement)) {
     return { ok: false, field: 'requirement', error: `Please keep links to ${MAX_LINKS} or fewer.` };
   }
+  if (await tooFrequent(supabase, 'community_buy_requirements', userId)) {
+    return { ok: false, error: 'You are posting too quickly. Please wait a moment and try again.' };
+  }
+  const duplicateRequirement = await supabase
+    .from('community_buy_requirements')
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', userId)
+    .eq('requirement', requirement)
+    .gte('created_at', windowStart(DUPLICATE_WINDOW_MINUTES));
+  if (await recentDuplicate(duplicateRequirement)) {
+    return { ok: false, error: 'You already posted this requirement recently.' };
+  }
 
   let quantityTons: number | null = null;
   if (input.quantityTons !== null && input.quantityTons !== undefined && input.quantityTons !== '') {
@@ -318,4 +401,64 @@ export async function createBuyRequirementAction(
   }
 
   return { ok: true, id: data?.id };
+}
+
+// ===========================================================================
+// Abuse reports
+// ===========================================================================
+
+const REPORT_TARGETS = ['question', 'answer', 'buy_requirement', 'logistics_update'] as const;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface CommunityReportInput {
+  targetType: string;
+  targetId: string;
+  reason: string;
+  details?: string;
+}
+
+/**
+ * File an abuse report against a piece of community content.
+ *
+ * Reports are private (staff-read only). They carry NO community counters —
+ * reporting must never change an upvote/reply count — and the caller may be
+ * signed out (reporter_user_id is then NULL), mirroring the public complaint
+ * desk.
+ */
+export async function createCommunityReportAction(
+  input: CommunityReportInput
+): Promise<CommunityActionResult> {
+  const { supabase, userId } = await resolveAuthor();
+
+  if (!REPORT_TARGETS.includes(input.targetType as (typeof REPORT_TARGETS)[number])) {
+    return { ok: false, error: 'Unsupported report target.' };
+  }
+  if (!UUID_RE.test(input.targetId ?? '')) {
+    return { ok: false, error: 'Invalid content reference.' };
+  }
+
+  const reason = clean(input.reason ?? '');
+  const details = clean(input.details ?? '');
+
+  if (reason.length < 3) return { ok: false, field: 'reason', error: 'Please choose a reason.' };
+  if (reason.length > 80) return { ok: false, field: 'reason', error: 'Reason is too long.' };
+  if (details.length > 1000) {
+    return { ok: false, field: 'details', error: 'Details are too long (max 1000 characters).' };
+  }
+
+  const { error } = await supabase.from('community_reports').insert({
+    reporter_user_id: userId,
+    target_type: input.targetType,
+    target_id: input.targetId,
+    reason,
+    details: details || null,
+    status: 'open',
+  });
+
+  if (error) {
+    console.error('[communityActions] createCommunityReport failed:', error.message);
+    return { ok: false, error: 'Could not submit the report right now.' };
+  }
+
+  return { ok: true };
 }

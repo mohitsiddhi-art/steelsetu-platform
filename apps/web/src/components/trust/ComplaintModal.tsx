@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
-import { ShieldAlert, X, Send, MessageCircle, CheckCircle2, Loader2, AlertTriangle } from 'lucide-react';
-import { submitComplaint } from '@/services/trustService';
+import { useEffect, useState } from 'react';
+import { ShieldAlert, X, Send, MessageCircle, CheckCircle2, Loader2, AlertTriangle, Lock } from 'lucide-react';
+import { submitComplaint, getSupplierOptions, type SupplierOption } from '@/services/trustService';
 import { buildWhatsAppUrl, getWhatsAppNumber } from '@/lib/whatsapp';
 
 interface ComplaintModalProps {
@@ -19,6 +19,24 @@ export default function ComplaintModal({ isOpen, onClose }: ComplaintModalProps)
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<{ complaintRef: string } | null>(null);
+
+  // Optional counterparty / RFQ context. These are private to the trade desk.
+  const [suppliers, setSuppliers] = useState<SupplierOption[]>([]);
+  const [supplierId, setSupplierId] = useState('');
+  const [rfqRef, setRfqRef] = useState('');
+
+  useEffect(() => {
+    if (!isOpen || suppliers.length > 0) return;
+    let active = true;
+    getSupplierOptions()
+      .then((options) => {
+        if (active) setSuppliers(options);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isOpen, suppliers.length]);
 
   if (!isOpen) return null;
 
@@ -37,6 +55,8 @@ export default function ComplaintModal({ isOpen, onClose }: ComplaintModalProps)
     setMobile('');
     setInvoiceNo('');
     setDescription('');
+    setSupplierId('');
+    setRfqRef('');
     setError(null);
     setReceipt(null);
     onClose();
@@ -52,12 +72,17 @@ export default function ComplaintModal({ isOpen, onClose }: ComplaintModalProps)
     setLoading(true);
     setError(null);
     try {
+      const selected = suppliers.find((s) => s.id === supplierId);
       const result = await submitComplaint({
         buyerName,
         mobile,
         invoiceNo,
         discrepancyType,
         description,
+        supplierId: selected?.id ?? null,
+        againstEntityType: selected?.supplierType ?? null,
+        againstEntityName: selected?.name ?? null,
+        rfqReferenceId: rfqRef.trim() || null,
       });
       if (result) {
         setReceipt({ complaintRef: result.complaintRef });
@@ -174,6 +199,35 @@ export default function ComplaintModal({ isOpen, onClose }: ComplaintModalProps)
               </div>
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-slate-400 block mb-1">Against supplier (optional)</label>
+                <select
+                  value={supplierId}
+                  onChange={(e) => setSupplierId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white font-medium"
+                >
+                  <option value="">— Not specified —</option>
+                  {suppliers.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} · {s.city} ({s.supplierType})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-slate-400 block mb-1">RFQ / enquiry reference (optional)</label>
+                <input
+                  type="text"
+                  value={rfqRef}
+                  onChange={(e) => setRfqRef(e.target.value)}
+                  maxLength={60}
+                  placeholder="e.g. RFQ-7K2M9"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white placeholder-slate-500 font-mono"
+                />
+              </div>
+            </div>
+
             <div>
               <label className="text-slate-400 block mb-1">Detailed Description of Discrepancy *</label>
               <textarea
@@ -192,6 +246,14 @@ export default function ComplaintModal({ isOpen, onClose }: ComplaintModalProps)
                 <span>{error}</span>
               </div>
             )}
+
+            <div className="flex items-start gap-2 rounded-xl border border-slate-700/60 bg-slate-950/60 px-3 py-2 text-[11px] text-slate-400">
+              <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
+              <span>
+                Your complaint — including the supplier and RFQ reference — is private to the Singhi
+                trade desk. It is never published publicly.
+              </span>
+            </div>
 
             <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-900/60 text-[11px] text-amber-300 font-mono leading-relaxed">
               ⚠️ This records your grievance in the Steelsetu dispute ledger. You can optionally also

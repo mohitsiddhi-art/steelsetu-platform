@@ -4,6 +4,7 @@ import { TechnicalQaItem, upvoteQuestion } from '@/services/communityService';
 import { ThumbsUp, MessageSquare, CheckCircle2 } from 'lucide-react';
 import { useState } from 'react';
 import AnswerForm from './AnswerForm';
+import ReportButton from './ReportButton';
 
 export default function QuestionCard({
   item,
@@ -90,6 +91,10 @@ export default function QuestionCard({
             <span className="hidden sm:inline">{showAnswer ? 'Close' : 'Answer'}</span>
           </button>
         </div>
+      </div>
+
+      <div className="mt-2 flex justify-end">
+        <ReportButton targetType="question" targetId={item.id} />
       </div>
 
       {showAnswer && (

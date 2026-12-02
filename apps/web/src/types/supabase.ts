@@ -629,6 +629,25 @@ export interface Database {
         Update: Partial<Database['public']['Tables']['complaints']['Insert']>;
         Relationships: [];
       };
+      community_reports: {
+        Row: {
+          id: string;
+          reporter_user_id: string | null;
+          target_type: string;
+          target_id: string;
+          reason: string;
+          details: string | null;
+          status: string;
+          created_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['community_reports']['Row']> & {
+          target_type: string;
+          target_id: string;
+          reason: string;
+        };
+        Update: Partial<Database['public']['Tables']['community_reports']['Insert']>;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;

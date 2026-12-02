@@ -175,6 +175,37 @@ export async function getTrustScoreboard(limit = 12): Promise<TrustScoreboardRow
   });
 }
 
+/** A minimal supplier option for the complaint form's counterparty picker. */
+export interface SupplierOption {
+  id: string;
+  name: string;
+  city: string;
+  supplierType: string;
+}
+
+/**
+ * Suppliers for the complaint form's optional "against supplier" picker.
+ * Public directory data (anon SELECT), so it is safe from a client component.
+ */
+export async function getSupplierOptions(): Promise<SupplierOption[]> {
+  const { data, error } = await supabase
+    .from('suppliers')
+    .select('id, name, city, supplier_type')
+    .order('name', { ascending: true });
+
+  if (error) {
+    console.error('[trustService] getSupplierOptions failed:', error.message);
+    return [];
+  }
+
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    name: row.name,
+    city: row.city,
+    supplierType: row.supplier_type,
+  }));
+}
+
 /**
  * A supplier's trust profile, or `null` when the supplier has no scoreboard
  * row yet (which is the expected state for every supplier until scoring runs).
