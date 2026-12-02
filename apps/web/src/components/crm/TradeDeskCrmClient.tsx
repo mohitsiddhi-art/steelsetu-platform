@@ -12,13 +12,18 @@ import {
   Loader2,
   Package,
   Plus,
+  Printer,
   RefreshCw,
+  Send,
   Settings2,
   ShoppingCart,
   Trash2,
   Truck,
   Users,
+  X,
 } from 'lucide-react';
+import { buildWhatsAppUrl, getWhatsAppNumber } from '@/lib/whatsapp';
+import { nextDocumentStatuses, type DocumentStatus } from '@/lib/docStatus';
 import {
   EMPTY_CRM_SNAPSHOT,
   addCustomer,
@@ -27,15 +32,19 @@ import {
   inviteMember,
   issueDocument,
   loadCrmSnapshot,
+  loadDocument,
   loadMembers,
   loadPartyStatement,
   peekDocumentNumber,
+  postAdjustmentNote,
   postPayment,
   postReceipt,
   postStockMovement,
   removeMember,
+  updateDocumentStatus,
   updateMemberRole,
   updateMerchantSettings,
+  type DocumentDetail,
   type DocumentType,
   type ErpCustomer,
   type ErpDocument,
@@ -292,8 +301,19 @@ export default function TradeDeskCrmClient({ initialRfqs }: { initialRfqs: unkno
           customers={snapshot.customers}
           vendors={snapshot.vendors}
           stock={snapshot.stock}
+          merchant={merchant}
           defaultGstPct={merchant?.defaultGstPct ?? 18}
           busy={busy}
+          onStatusChange={(input) =>
+            run('Update status', () => updateDocumentStatus(input), (r) =>
+              r.from === r.to ? `Already ${r.to}.` : `${r.from} → ${r.to}.`
+            )
+          }
+          onPostNote={(input) =>
+            run('Post note', () => postAdjustmentNote(input), (r) =>
+              `${r.voucherRef} posted${r.notes.length ? ` — ${r.notes.join(' ')}` : ''}`
+            )
+          }
           onIssue={(input) =>
             run('Issue document', () => issueDocument(input), (r: IssueDocumentResult) => {
               const bits = [`${r.document.docNumber} issued at ${inr(r.document.grandTotalInr)}`];
@@ -801,18 +821,29 @@ function DocumentsTab({
   customers,
   vendors,
   stock,
+  merchant,
   defaultGstPct,
   busy,
   onIssue,
+  onStatusChange,
+  onPostNote,
   peekNumber,
 }: {
   documents: ErpDocument[];
   customers: ErpCustomer[];
   vendors: ErpVendor[];
   stock: ErpStockItem[];
+  merchant: ErpSnapshot['merchant'];
   defaultGstPct: number;
   busy: boolean;
   onIssue: (input: Parameters<typeof issueDocument>[0]) => Promise<IssueDocumentResult | null>;
+  onStatusChange: (input: { documentId: string; status: DocumentStatus }) => Promise<unknown>;
+  onPostNote: (input: {
+    documentId: string;
+    kind: 'CREDIT_NOTE' | 'DEBIT_NOTE';
+    amountInr: number;
+    reason?: string;
+  }) => Promise<unknown>;
   peekNumber: (t: DocumentType) => Promise<string>;
 }) {
   const [step, setStep] = useState(1);
@@ -830,6 +861,7 @@ function DocumentsTab({
   const [lines, setLines] = useState<DraftLine[]>([emptyLine()]);
   const [preview, setPreview] = useState('');
   const [lastResult, setLastResult] = useState<IssueDocumentResult | null>(null);
+  const [openDoc, setOpenDoc] = useState<string | null>(null);
 
   const docCount = documents.length;
 
@@ -1181,8 +1213,10 @@ function DocumentsTab({
                   <th className="py-2 pr-4">Type</th>
                   <th className="py-2 pr-4">Date</th>
                   <th className="py-2 pr-4">Party</th>
+                  <th className="py-2 pr-4">Status</th>
                   <th className="py-2 pr-4 text-right">Taxable</th>
-                  <th className="py-2 text-right">Total</th>
+                  <th className="py-2 pr-4 text-right">Total</th>
+                  <th className="py-2 text-right">View</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60">
@@ -1192,8 +1226,20 @@ function DocumentsTab({
                     <td className="py-2 pr-4">{d.docType}</td>
                     <td className="py-2 pr-4 font-mono text-slate-500">{d.docDate}</td>
                     <td className="py-2 pr-4">{d.partyName ?? '—'}</td>
+                    <td className="py-2 pr-4">
+                      <span className={statusChipClass(d.status)}>{d.status}</span>
+                    </td>
                     <td className="py-2 pr-4 text-right font-mono">{inr(d.subtotalInr)}</td>
-                    <td className="py-2 text-right font-mono text-slate-100">{inr(d.grandTotalInr)}</td>
+                    <td className="py-2 pr-4 text-right font-mono text-slate-100">{inr(d.grandTotalInr)}</td>
+                    <td className="py-2 text-right">
+                      <button
+                        type="button"
+                        onClick={() => setOpenDoc(d.id)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2 py-1 text-[11px] text-slate-300 hover:border-slate-500"
+                      >
+                        <FileText size={11} /> Open
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -1201,6 +1247,376 @@ function DocumentsTab({
           </div>
         )}
       </section>
+
+      {openDoc && (
+        <DocumentModal
+          documentId={openDoc}
+          merchant={merchant}
+          busy={busy}
+          onClose={() => setOpenDoc(null)}
+          onStatusChange={onStatusChange}
+          onPostNote={onPostNote}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Status chip tone, kept next to the table so the two stay in step. */
+function statusChipClass(status: string): string {
+  const base = 'rounded-full border px-2 py-0.5 font-mono text-[10px] ';
+  switch (status) {
+    case 'PAID':
+      return base + 'border-emerald-800 bg-emerald-950 text-emerald-400';
+    case 'PARTIAL':
+      return base + 'border-amber-800 bg-amber-950 text-amber-400';
+    case 'CANCELLED':
+      return base + 'border-red-900 bg-red-950 text-red-400';
+    case 'ISSUED':
+      return base + 'border-blue-800 bg-blue-950 text-blue-300';
+    default:
+      return base + 'border-slate-700 bg-slate-900 text-slate-400';
+  }
+}
+
+/* --------------------------------------------------------------- document modal */
+
+/**
+ * One issued document: a print/PDF-ready sheet, a WhatsApp share link, the
+ * controlled status control, and the credit/debit note form.
+ *
+ * The detail is re-read from the server on every change, so the sheet always
+ * shows what the database holds — the modal never edits a total, and it never
+ * mutates a posted ledger row.
+ */
+function DocumentModal({
+  documentId,
+  merchant,
+  busy,
+  onClose,
+  onStatusChange,
+  onPostNote,
+}: {
+  documentId: string;
+  merchant: ErpSnapshot['merchant'];
+  busy: boolean;
+  onClose: () => void;
+  onStatusChange: (input: { documentId: string; status: DocumentStatus }) => Promise<unknown>;
+  onPostNote: (input: {
+    documentId: string;
+    kind: 'CREDIT_NOTE' | 'DEBIT_NOTE';
+    amountInr: number;
+    reason?: string;
+  }) => Promise<unknown>;
+}) {
+  const [detail, setDetail] = useState<DocumentDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState({ kind: 'CREDIT_NOTE' as 'CREDIT_NOTE' | 'DEBIT_NOTE', amount: '', reason: '' });
+
+  const reload = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await loadDocument(documentId);
+      setDetail(data);
+      if (!data) setError('That document is not in your trade desk.');
+    } catch {
+      setError('Could not load the document.');
+    } finally {
+      setLoading(false);
+    }
+  }, [documentId]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  const doc = detail?.document;
+  const nextStatuses = doc ? nextDocumentStatuses(doc.status) : [];
+
+  const shareMessage = doc
+    ? [
+        `${doc.docType.replace('_', ' ')} ${doc.docNumber} dated ${doc.docDate}`,
+        doc.partyName ? `for ${doc.partyName}` : null,
+        `— total ${inr(doc.grandTotalInr)} (taxable ${inr(doc.subtotalInr)} + GST ${inr(doc.cgstInr + doc.sgstInr + doc.igstInr)})`,
+        merchant?.legalName ? `from ${merchant.legalName}${merchant.gstin ? ` (GSTIN ${merchant.gstin})` : ''}` : null,
+        'Please review and confirm.',
+      ]
+        .filter(Boolean)
+        .join(' ')
+    : '';
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-4 sm:p-8">
+      <div
+        id="ss-print-area-ancestor"
+        className="w-full max-w-3xl rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl"
+      >
+        {/* Controls — never printed. */}
+        <div className="ss-no-print flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3">
+          <div className="flex items-center gap-2 text-xs text-slate-300">
+            <FileText size={14} className="text-blue-400" />
+            <span className="font-mono">{doc?.docNumber ?? 'Document'}</span>
+            {doc && <span className={statusChipClass(doc.status)}>{doc.status}</span>}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:border-slate-500"
+            >
+              <Printer size={12} /> Print / PDF
+            </button>
+            {doc && (
+              <a
+                href={buildWhatsAppUrl(getWhatsAppNumber(), shareMessage)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-800 bg-emerald-950/60 px-3 py-1.5 text-xs text-emerald-300 hover:border-emerald-600"
+              >
+                <Send size={12} /> WhatsApp share
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:border-slate-500"
+            >
+              <X size={12} /> Close
+            </button>
+          </div>
+        </div>
+
+        {loading && (
+          <div className="p-10 text-center">
+            <Loader2 size={18} className="mx-auto animate-spin text-slate-500" />
+          </div>
+        )}
+
+        {error && !loading && (
+          <p className="p-6 text-xs text-red-300">{error}</p>
+        )}
+
+        {detail && doc && (
+          <>
+            {/* The printable sheet. */}
+            <div id="ss-print-area" className="bg-white px-6 py-6 text-black sm:px-8">
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-zinc-300 pb-4">
+                <div>
+                  <p className="text-base font-bold">{merchant?.legalName ?? 'Trade desk'}</p>
+                  {merchant?.brandName && <p className="text-[11px] text-zinc-600">{merchant.brandName}</p>}
+                  {merchant?.address && <p className="text-[11px] text-zinc-600">{merchant.address}</p>}
+                  <p className="text-[11px] text-zinc-600">
+                    {[merchant?.city, merchant?.state, merchant?.pincode].filter(Boolean).join(' · ')}
+                  </p>
+                  {merchant?.gstin && <p className="text-[11px] text-zinc-600">GSTIN: {merchant.gstin}</p>}
+                  {merchant?.phone && <p className="text-[11px] text-zinc-600">{merchant.phone}</p>}
+                </div>
+                <div className="text-right">
+                  <p className="text-sm font-bold uppercase tracking-wide">
+                    {doc.docType.replace('_', ' ')}
+                  </p>
+                  <p className="font-mono text-sm">{doc.docNumber}</p>
+                  <p className="text-[11px] text-zinc-600">Date: {doc.docDate}</p>
+                  {doc.dueDate && <p className="text-[11px] text-zinc-600">Due: {doc.dueDate}</p>}
+                  <p className="mt-1 text-[11px] font-semibold uppercase">{doc.status}</p>
+                </div>
+              </div>
+
+              <div className="mt-4">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">Billed to</p>
+                <p className="text-sm font-semibold">{doc.partyName ?? '—'}</p>
+                {doc.partyGstin && <p className="font-mono text-[11px] text-zinc-600">GSTIN: {doc.partyGstin}</p>}
+              </div>
+
+              <table className="mt-4 w-full border-collapse text-[11px]">
+                <thead>
+                  <tr className="border-y border-zinc-300 text-left">
+                    <th className="py-1.5 pr-2">#</th>
+                    <th className="py-1.5 pr-2">Description</th>
+                    <th className="py-1.5 pr-2">HSN</th>
+                    <th className="py-1.5 pr-2 text-right">Qty</th>
+                    <th className="py-1.5 pr-2 text-right">Rate</th>
+                    <th className="py-1.5 pr-2 text-right">Taxable</th>
+                    <th className="py-1.5 text-right">GST</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {detail.items.map((it) => (
+                    <tr key={it.id} className="border-b border-zinc-200">
+                      <td className="py-1.5 pr-2">{it.position}</td>
+                      <td className="py-1.5 pr-2">
+                        {it.description}
+                        {it.gradeOrSpec ? <span className="text-zinc-500"> · {it.gradeOrSpec}</span> : null}
+                      </td>
+                      <td className="py-1.5 pr-2 font-mono">{it.hsn ?? '—'}</td>
+                      <td className="py-1.5 pr-2 text-right font-mono">
+                        {it.quantity} {it.uom}
+                      </td>
+                      <td className="py-1.5 pr-2 text-right font-mono">{inr(it.ratePerUnit)}</td>
+                      <td className="py-1.5 pr-2 text-right font-mono">{inr(it.taxableValue)}</td>
+                      <td className="py-1.5 text-right font-mono">
+                        {inr(it.cgstInr + it.sgstInr + it.igstInr)} @{it.gstRatePct}%
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              <div className="mt-4 ml-auto w-full max-w-xs text-[11px]">
+                <PrintRow label="Subtotal" value={inr(doc.subtotalInr)} />
+                {doc.freightInr > 0 && <PrintRow label="Freight" value={inr(doc.freightInr)} />}
+                {doc.loadingInr > 0 && <PrintRow label="Loading" value={inr(doc.loadingInr)} />}
+                {doc.discountInr > 0 && <PrintRow label="Discount" value={`− ${inr(doc.discountInr)}`} />}
+                {doc.isInterstate ? (
+                  <PrintRow label="IGST" value={inr(doc.igstInr)} />
+                ) : (
+                  <>
+                    <PrintRow label="CGST" value={inr(doc.cgstInr)} />
+                    <PrintRow label="SGST" value={inr(doc.sgstInr)} />
+                  </>
+                )}
+                <PrintRow label="Grand total" value={inr(doc.grandTotalInr)} strong />
+                {detail.creditNotesInr > 0 && (
+                  <PrintRow label="Less: credit notes" value={`− ${inr(detail.creditNotesInr)}`} />
+                )}
+                {detail.debitNotesInr > 0 && <PrintRow label="Add: debit notes" value={inr(detail.debitNotesInr)} />}
+                {(detail.creditNotesInr > 0 || detail.debitNotesInr > 0) && (
+                  <PrintRow
+                    label="Net payable"
+                    value={inr(doc.grandTotalInr - detail.creditNotesInr + detail.debitNotesInr)}
+                    strong
+                  />
+                )}
+              </div>
+
+              {doc.notes && <p className="mt-4 text-[11px] text-zinc-600">Notes: {doc.notes}</p>}
+
+              <p className="mt-6 border-t border-zinc-300 pt-2 text-[10px] text-zinc-500">
+                Computer-generated {doc.docType.replace('_', ' ').toLowerCase()}. Amounts are as stored when the
+                document was issued; corrections are separate credit/debit notes, never edits.
+              </p>
+            </div>
+
+            {/* Controls that act on the document — never printed. */}
+            <div className="ss-no-print space-y-4 border-t border-slate-800 px-4 py-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Status</p>
+                  {nextStatuses.length === 0 ? (
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      {doc.status} is final for this document. Corrections go through a credit or debit note.
+                    </p>
+                  ) : (
+                    <div className="mt-1 flex items-center gap-2">
+                      <select
+                        value={nextStatuses[0]}
+                        disabled={busy}
+                        onChange={async (e) => {
+                          await onStatusChange({ documentId: doc.id, status: e.target.value as DocumentStatus });
+                          await reload();
+                        }}
+                        className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-blue-500 disabled:opacity-50"
+                      >
+                        {nextStatuses.map((s) => (
+                          <option key={s} value={s}>
+                            Move to {s}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+
+                <form
+                  className="space-y-2"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (busy || num(note.amount) <= 0) return;
+                    await onPostNote({
+                      documentId: doc.id,
+                      kind: note.kind,
+                      amountInr: num(note.amount),
+                      reason: note.reason || undefined,
+                    });
+                    setNote({ ...note, amount: '', reason: '' });
+                    await reload();
+                  }}
+                >
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                    Credit / debit note
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={note.kind}
+                      onChange={(e) => setNote({ ...note, kind: e.target.value as 'CREDIT_NOTE' | 'DEBIT_NOTE' })}
+                      className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-blue-500"
+                    >
+                      <option value="CREDIT_NOTE">Credit note (reduce)</option>
+                      <option value="DEBIT_NOTE">Debit note (increase)</option>
+                    </select>
+                    <input
+                      type="number"
+                      value={note.amount}
+                      onChange={(e) => setNote({ ...note, amount: e.target.value })}
+                      placeholder="Amount ₹"
+                      className="w-32 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none placeholder:text-slate-600 focus:border-blue-500"
+                    />
+                    <input
+                      type="text"
+                      value={note.reason}
+                      onChange={(e) => setNote({ ...note, reason: e.target.value })}
+                      placeholder="Reason (e.g. rate difference)"
+                      className="min-w-[10rem] flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none placeholder:text-slate-600 focus:border-blue-500"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={busy || num(note.amount) <= 0}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+                  >
+                    <Plus size={12} /> Post note
+                  </button>
+                  <p className="text-[10px] text-slate-500">
+                    Posted as a new balanced voucher. The original voucher is never edited, and notes are capped at the
+                    document total.
+                  </p>
+                </form>
+              </div>
+
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                  Ledger entries for this document
+                </p>
+                {detail.ledger.length === 0 ? (
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    No ledger rows — a proforma, or the document was issued without booking to the khata.
+                  </p>
+                ) : (
+                  <ul className="mt-1 space-y-0.5 font-mono text-[11px] text-slate-400">
+                    {detail.ledger.map((l) => (
+                      <li key={l.id}>
+                        {l.voucherType} {l.voucherRef ?? ''} · {l.accountType} · Dr {inr(l.debitInr)} / Cr{' '}
+                        {inr(l.creditInr)}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** A label/value line on the printed sheet. */
+function PrintRow({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <div className={`flex items-center justify-between py-0.5 ${strong ? 'border-t border-zinc-300 font-bold' : ''}`}>
+      <span className={strong ? '' : 'text-zinc-600'}>{label}</span>
+      <span className="font-mono">{value}</span>
     </div>
   );
 }

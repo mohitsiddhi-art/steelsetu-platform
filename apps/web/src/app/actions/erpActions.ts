@@ -1,7 +1,10 @@
 'use server';
 
 import {
+  AdjustmentNoteInput,
+  DocumentDetail,
   DocumentItemInput,
+  DocumentStatus,
   DocumentType,
   ErpCustomer,
   ErpDocument,
@@ -25,17 +28,20 @@ import {
   createDocument,
   createStockItem,
   createVendor,
+  getDocument,
   getPartyStatement,
   getSnapshot,
   inviteMember,
   issueDocument,
   listMembers,
   nextDocumentNumber,
+  postAdjustmentNote,
   postLedgerEntries,
   postPayment,
   postReceipt,
   postStockMovement,
   removeMember,
+  updateDocumentStatus,
   updateMemberRole,
   updateMerchantSettings,
 } from '@/services/erpService';
@@ -199,4 +205,26 @@ export async function postPaymentAction(
 
 export async function loadPartyStatementAction(partyId: string): Promise<PartyStatement | null> {
   return getPartyStatement(partyId);
+}
+
+/* ---- document detail, status and adjustment notes ----------------------- */
+
+/** One document with its lines and the ledger rows it produced. */
+export async function loadDocumentAction(documentId: string): Promise<DocumentDetail | null> {
+  return getDocument(documentId);
+}
+
+/** Move a document's status along the legal transition graph. */
+export async function updateDocumentStatusAction(input: {
+  documentId: string;
+  status: DocumentStatus;
+}): Promise<Result<{ from: string; to: string }>> {
+  return updateDocumentStatus(input);
+}
+
+/** Post a credit note or debit note (a new, balanced, append-only voucher). */
+export async function postAdjustmentNoteAction(
+  input: AdjustmentNoteInput
+): Promise<Result<{ voucherRef: string; posted: number; notes: string[] }>> {
+  return postAdjustmentNote(input);
 }

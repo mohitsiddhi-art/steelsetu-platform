@@ -1,4 +1,6 @@
 import { createSupabaseServerClient } from '@/lib/supabaseServer';
+import { DOCUMENT_STATUSES, canTransitionDocument } from '@/lib/docStatus';
+import type { DocumentStatus } from '@/lib/docStatus';
 
 /**
  * Trade-desk ERP data access — Module 3, server-only.
@@ -79,6 +81,8 @@ export interface ErpDocument {
   docNumber: string;
   docDate: string;
   dueDate: string | null;
+  customerId: string | null;
+  vendorId: string | null;
   partyName: string | null;
   partyGstin: string | null;
   subtotalInr: number;
@@ -357,6 +361,8 @@ export async function listDocuments(limit = 100): Promise<ErpDocument[]> {
     docNumber: row.doc_number,
     docDate: row.doc_date,
     dueDate: row.due_date,
+    customerId: row.customer_id ?? null,
+    vendorId: row.vendor_id ?? null,
     partyName: row.party_name,
     partyGstin: row.party_gstin,
     subtotalInr: num(row.subtotal_inr),
@@ -838,6 +844,8 @@ export async function createDocument(input: {
         docNumber: doc.doc_number,
         docDate: doc.doc_date,
         dueDate: doc.due_date,
+        customerId: doc.customer_id ?? null,
+        vendorId: doc.vendor_id ?? null,
         partyName: doc.party_name,
         partyGstin: doc.party_gstin,
         subtotalInr: num(doc.subtotal_inr),
@@ -1428,4 +1436,296 @@ export async function getPartyStatement(partyId: string): Promise<PartyStatement
     totalCreditInr: totalCredit,
     closingBalanceInr: running,
   };
+}
+
+/* ==========================================================================
+ * Document detail, controlled status, and credit/debit notes
+ * ========================================================================== */
+
+export interface ErpDocumentItem {
+  id: string;
+  position: number;
+  description: string;
+  gradeOrSpec: string | null;
+  hsn: string | null;
+  quantity: number;
+  uom: string;
+  ratePerUnit: number;
+  taxableValue: number;
+  gstRatePct: number;
+  cgstInr: number;
+  sgstInr: number;
+  igstInr: number;
+  lineTotalInr: number;
+}
+
+export interface DocumentDetail {
+  document: ErpDocument;
+  items: ErpDocumentItem[];
+  /** Every ledger row this document produced (the sale/purchase voucher and any notes). */
+  ledger: ErpLedgerEntry[];
+  /** Total of credit notes and debit notes already posted against it. */
+  creditNotesInr: number;
+  debitNotesInr: number;
+}
+
+/**
+ * One document with its lines and the ledger rows it produced.
+ *
+ * Scoped by RLS: another merchant's id simply returns nothing, so the caller
+ * cannot tell "not yours" from "does not exist".
+ */
+export async function getDocument(documentId: string): Promise<DocumentDetail | null> {
+  if (!documentId) return null;
+
+  const client = await createSupabaseServerClient();
+
+  const { data: doc, error } = await client
+    .from('erp_documents')
+    .select('*')
+    .eq('id', documentId)
+    .maybeSingle();
+
+  if (error || !doc) return null;
+
+  const [{ data: itemRows }, { data: ledgerRows }] = await Promise.all([
+    client
+      .from('erp_document_items')
+      .select('*')
+      .eq('document_id', documentId)
+      .order('position', { ascending: true }),
+    client
+      .from('ledger_entries')
+      .select('*')
+      .eq('document_id', documentId)
+      .order('created_at', { ascending: true }),
+  ]);
+
+  const items: ErpDocumentItem[] = (itemRows ?? []).map((row) => ({
+    id: row.id,
+    position: row.position,
+    description: row.description,
+    gradeOrSpec: row.grade_or_spec,
+    hsn: row.hsn,
+    quantity: num(row.quantity),
+    uom: row.uom,
+    ratePerUnit: num(row.rate_per_unit),
+    taxableValue: num(row.taxable_value),
+    gstRatePct: num(row.gst_rate_pct),
+    cgstInr: num(row.cgst_inr),
+    sgstInr: num(row.sgst_inr),
+    igstInr: num(row.igst_inr),
+    lineTotalInr: num(row.line_total_inr),
+  }));
+
+  const ledger: ErpLedgerEntry[] = (ledgerRows ?? []).map((row) => ({
+    id: row.id,
+    entryDate: row.entry_date,
+    accountType: row.account_type,
+    partyName: row.party_name,
+    voucherType: row.voucher_type,
+    voucherRef: row.voucher_ref,
+    narration: row.narration,
+    debitInr: num(row.debit_inr),
+    creditInr: num(row.credit_inr),
+    createdAt: row.created_at,
+  }));
+
+  const sumType = (t: string) =>
+    round2(
+      ledger
+        .filter((l) => l.voucherType === t)
+        .reduce((s, l) => s + Math.max(l.debitInr, l.creditInr), 0)
+    );
+
+  return {
+    document: {
+      id: doc.id,
+      docType: doc.doc_type as DocumentType,
+      docNumber: doc.doc_number,
+      docDate: doc.doc_date,
+      dueDate: doc.due_date,
+      customerId: doc.customer_id ?? null,
+      vendorId: doc.vendor_id ?? null,
+      partyName: doc.party_name,
+      partyGstin: doc.party_gstin,
+      subtotalInr: num(doc.subtotal_inr),
+      freightInr: num(doc.freight_inr),
+      loadingInr: num(doc.loading_inr),
+      discountInr: num(doc.discount_inr),
+      cgstInr: num(doc.cgst_inr),
+      sgstInr: num(doc.sgst_inr),
+      igstInr: num(doc.igst_inr),
+      grandTotalInr: num(doc.grand_total_inr),
+      status: doc.status,
+      isInterstate: Boolean(doc.is_interstate),
+      notes: doc.notes,
+    },
+    items,
+    ledger,
+    creditNotesInr: sumType('CREDIT_NOTE'),
+    debitNotesInr: sumType('DEBIT_NOTE'),
+  };
+}
+
+/*
+ * The status vocabulary and the legal transition graph live in `@/lib/docStatus`
+ * — a module with no imports at all — so the client can share them without
+ * pulling this server-only file into its bundle. Re-exported here so callers
+ * that already hold this module keep one import.
+ */
+export { DOCUMENT_STATUSES, LEGAL_DOC_TRANSITIONS, canTransitionDocument } from '@/lib/docStatus';
+export type { DocumentStatus } from '@/lib/docStatus';
+
+/**
+ * Move a document's status along the legal graph.
+ *
+ * Only the `status` column is ever written — the amounts are read back from
+ * the row and never re-sent, so an issued bill cannot be re-priced by this
+ * path. The update is guarded by the status we read, so a concurrent change
+ * fails loudly instead of silently overwriting someone else's decision.
+ */
+export async function updateDocumentStatus(input: {
+  documentId: string;
+  status: DocumentStatus;
+}): Promise<Result<{ from: string; to: string }>> {
+  if (!input.documentId) return { ok: false, error: 'Missing document.' };
+  if (!DOCUMENT_STATUSES.includes(input.status)) return { ok: false, error: 'Unknown status.' };
+
+  const detail = await getDocument(input.documentId);
+  if (!detail) return { ok: false, error: 'That document is not in your trade desk.' };
+
+  const from = detail.document.status;
+  if (from === input.status) return { ok: true, data: { from, to: input.status } };
+
+  if (!canTransitionDocument(from, input.status)) {
+    return { ok: false, error: `A ${from} document cannot move to ${input.status}.` };
+  }
+
+  const client = await createSupabaseServerClient();
+  const { data, error } = await client
+    .from('erp_documents')
+    .update({ status: input.status })
+    .eq('id', input.documentId)
+    .eq('status', from)
+    .select('id, status');
+
+  if (error) return { ok: false, error: error.message };
+  if (!data || data.length === 0) {
+    return { ok: false, error: 'The document changed while you were working. Reload and try again.' };
+  }
+
+  return { ok: true, data: { from, to: input.status } };
+}
+
+export interface AdjustmentNoteInput {
+  documentId: string;
+  kind: 'CREDIT_NOTE' | 'DEBIT_NOTE';
+  amountInr: number;
+  reason?: string | null;
+  entryDate?: string | null;
+}
+
+/**
+ * Post a credit note or debit note against an issued document.
+ *
+ * The note is an ordinary balanced voucher appended to `ledger_entries` — the
+ * original sale/purchase voucher is never touched, and the document's stored
+ * amounts are never rewritten. That is how a correction is meant to work: a
+ * credit note to a customer debits `sales` and credits the customer, so their
+ * receivable drops and the books stay balanced.
+ *
+ * Notes are capped at the document total (less any notes already posted), so a
+ * correction can never turn into a hidden over-credit.
+ */
+export async function postAdjustmentNote(
+  input: AdjustmentNoteInput
+): Promise<Result<{ voucherRef: string; posted: number; notes: string[] }>> {
+  if (input.kind !== 'CREDIT_NOTE' && input.kind !== 'DEBIT_NOTE') {
+    return { ok: false, error: 'Unknown note type.' };
+  }
+
+  const amount = round2(num(input.amountInr));
+  if (amount <= 0) return { ok: false, error: 'Amount must be greater than zero.' };
+
+  const detail = await getDocument(input.documentId);
+  if (!detail) return { ok: false, error: 'That document is not in your trade desk.' };
+
+  const doc = detail.document;
+  if (doc.docType === 'PROFORMA') {
+    return { ok: false, error: 'A proforma carries no ledger voucher, so there is nothing to adjust.' };
+  }
+  if (doc.status === 'DRAFT') {
+    return { ok: false, error: 'Issue the document before posting a note against it.' };
+  }
+
+  const alreadyNoted = round2(detail.creditNotesInr + detail.debitNotesInr);
+  const headroom = round2(doc.grandTotalInr - alreadyNoted);
+  if (amount > headroom) {
+    return {
+      ok: false,
+      error: `Notes already total ${alreadyNoted} against a document of ${doc.grandTotalInr}. At most ${headroom} more can be adjusted.`,
+    };
+  }
+
+  const isPurchase = doc.docType === 'PURCHASE_ORDER';
+  const isCredit = input.kind === 'CREDIT_NOTE';
+
+  // A credit note reduces the value we billed / were billed; a debit note
+  // increases it. Which side of the ledger moves depends on the direction.
+  const lines: LedgerLine[] = isPurchase
+    ? isCredit
+      ? [
+          { accountType: 'vendor', partyId: doc.vendorId, partyName: doc.partyName, debitInr: amount, narration: 'Vendor credit note' },
+          { accountType: 'purchase', partyName: doc.partyName, creditInr: amount, narration: 'Purchase reduced' },
+        ]
+      : [
+          { accountType: 'purchase', partyName: doc.partyName, debitInr: amount, narration: 'Purchase increased' },
+          { accountType: 'vendor', partyId: doc.vendorId, partyName: doc.partyName, creditInr: amount, narration: 'Vendor debit note' },
+        ]
+    : isCredit
+      ? [
+          { accountType: 'sales', partyName: doc.partyName, debitInr: amount, narration: 'Sales reduced' },
+          {
+            accountType: 'customer',
+            partyId: doc.customerId,
+            partyName: doc.partyName,
+            creditInr: amount,
+            narration: input.reason?.trim() || 'Credit note',
+          },
+        ]
+      : [
+          {
+            accountType: 'customer',
+            partyId: doc.customerId,
+            partyName: doc.partyName,
+            debitInr: amount,
+            narration: input.reason?.trim() || 'Debit note',
+          },
+          { accountType: 'sales', partyName: doc.partyName, creditInr: amount, narration: 'Sales increased' },
+        ];
+
+  const existing = detail.ledger.filter((l) => l.voucherType === input.kind).length;
+  const ref = `${isCredit ? 'CN' : 'DN'}-${doc.docNumber}-${existing + 1}`;
+
+  const posted = await postLedgerEntries({
+    voucherType: input.kind,
+    voucherRef: ref,
+    documentId: doc.id,
+    entryDate: input.entryDate || null,
+    narration: `${ref} — ${doc.partyName ?? 'party'}${input.reason?.trim() ? ` (${input.reason.trim()})` : ''}`,
+    lines,
+  });
+
+  if (!posted.ok) return { ok: false, error: posted.error };
+
+  const notes: string[] = [];
+  if (doc.status === 'PAID' && isCredit) {
+    notes.push('This document is marked PAID — a credit note reduces the amount owed, so consider reopening it to PARTIAL.');
+  }
+  if (doc.status === 'CANCELLED') {
+    notes.push('This document is CANCELLED; the note only corrects the ledger, not the cancellation.');
+  }
+
+  return { ok: true, data: { voucherRef: ref, posted: posted.data?.posted ?? 0, notes } };
 }

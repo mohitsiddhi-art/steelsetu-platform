@@ -9,22 +9,29 @@ import {
   issueDocumentAction,
   listMembersAction,
   loadCrmSnapshotAction,
+  loadDocumentAction,
   loadMerchantAction,
   loadPartyStatementAction,
   peekDocumentNumberAction,
+  postAdjustmentNoteAction,
   postLedgerAction,
   postPaymentAction,
   postReceiptAction,
   postStockMovementAction,
   removeMemberAction,
+  updateDocumentStatusAction,
   updateMemberRoleAction,
   updateMerchantSettingsAction,
 } from '@/app/actions/erpActions';
 import type {
+  AdjustmentNoteInput,
+  DocumentDetail,
   DocumentItemInput,
+  DocumentStatus,
   DocumentType,
   ErpCustomer,
   ErpDocument,
+  ErpDocumentItem,
   ErpMember,
   ErpSnapshot,
   ErpStockItem,
@@ -57,10 +64,14 @@ import type {
  */
 
 export type {
+  AdjustmentNoteInput,
+  DocumentDetail,
   DocumentItemInput,
+  DocumentStatus,
   DocumentType,
   ErpCustomer,
   ErpDocument,
+  ErpDocumentItem,
   ErpMember,
   ErpSnapshot,
   ErpStockItem,
@@ -154,6 +165,25 @@ export async function postPayment(
 
 export async function loadPartyStatement(partyId: string): Promise<PartyStatement | null> {
   return loadPartyStatementAction(partyId);
+}
+
+/* ---- document detail, status and adjustment notes ----------------------- */
+
+export async function loadDocument(documentId: string): Promise<DocumentDetail | null> {
+  return loadDocumentAction(documentId);
+}
+
+export async function updateDocumentStatus(input: {
+  documentId: string;
+  status: DocumentStatus;
+}): Promise<Result<{ from: string; to: string }>> {
+  return updateDocumentStatusAction(input);
+}
+
+export async function postAdjustmentNote(
+  input: AdjustmentNoteInput
+): Promise<Result<{ voucherRef: string; posted: number; notes: string[] }>> {
+  return postAdjustmentNoteAction(input);
 }
 
 export async function addCustomer(input: {
