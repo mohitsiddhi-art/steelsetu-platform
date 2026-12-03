@@ -115,6 +115,23 @@ export interface ModerationActionRow {
   note?: string | null;
 }
 
+/**
+ * One row of `public.trust_recompute_runs` (migration 024) — one recompute run.
+ * Written by the recompute itself, append-only, staff-readable.
+ */
+export interface RecomputeRunRow {
+  id: string;
+  started_at: string;
+  finished_at?: string | null;
+  actor?: string | null;
+  source: string;
+  suppliers_updated?: number | string | null;
+  badges_written?: number | string | null;
+  badges_revoked?: number | string | null;
+  badges_restored?: number | string | null;
+  note?: string | null;
+}
+
 export interface OrderLite {
   id: string;
   order_ref?: string | null;
@@ -1099,6 +1116,74 @@ export function tenantRollupCsv(rollups: TenantRollup[]): string {
       r.findings.total,
       r.flagged ? 'yes' : 'no',
       r.lastActivityAt ?? '',
+    ])
+  );
+}
+
+/* ------------------------------------------------- recompute run history --- */
+
+/**
+ * The recompute's own history, rolled up for the desk's summary strip.
+ *
+ * Runs are **not** tenant-scoped — a recompute sweeps every supplier — so there
+ * is one history, not one per tenant, and it is presented as such.
+ */
+export function recomputeRunTotals(runs: RecomputeRunRow[]) {
+  const n = (v: unknown) => {
+    const parsed = typeof v === 'number' ? v : parseFloat(String(v ?? ''));
+    return Number.isFinite(parsed) ? parsed : 0;
+  };
+
+  const newest = runs.reduce<string | null>(
+    (latest, r) => (latest === null || r.started_at > latest ? r.started_at : latest),
+    null
+  );
+  const oldest = runs.reduce<string | null>(
+    (earliest, r) => (earliest === null || r.started_at < earliest ? r.started_at : earliest),
+    null
+  );
+
+  return {
+    runs: runs.length,
+    /** Runs the desk can attribute to a person (source `manual` with an actor). */
+    manual: runs.filter((r) => r.source === 'manual').length,
+    scheduled: runs.filter((r) => r.source === 'scheduled').length,
+    /** Runs whose `finished_at` never landed — the run was interrupted. */
+    unfinished: runs.filter((r) => !r.finished_at).length,
+    suppliersUpdated: runs.reduce((s, r) => s + n(r.suppliers_updated), 0),
+    badgesWritten: runs.reduce((s, r) => s + n(r.badges_written), 0),
+    badgesRevoked: runs.reduce((s, r) => s + n(r.badges_revoked), 0),
+    badgesRestored: runs.reduce((s, r) => s + n(r.badges_restored), 0),
+    latestAt: newest,
+    earliestAt: oldest,
+  };
+}
+
+export const RECOMPUTE_RUNS_CSV_HEADER = [
+  'started_at',
+  'finished_at',
+  'actor',
+  'source',
+  'suppliers_updated',
+  'badges_written',
+  'badges_revoked',
+  'badges_restored',
+  'note',
+];
+
+export function recomputeRunsCsv(runs: RecomputeRunRow[]): string {
+  return buildCsv(
+    RECOMPUTE_RUNS_CSV_HEADER,
+    runs.map((r) => [
+      r.started_at,
+      r.finished_at ?? '',
+      r.actor ?? '',
+      r.source,
+      r.suppliers_updated ?? 0,
+      r.badges_written ?? 0,
+      r.badges_revoked ?? 0,
+      r.badges_restored ?? 0,
+      r.note ?? '',
     ])
   );
 }

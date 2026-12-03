@@ -10,11 +10,13 @@ import {
   filterAuditEvents,
   integrityCsv,
   ledgerIssuesCsv,
+  recomputeRunsCsv,
   stockIssuesCsv,
   tenantRollupCsv,
   type AuditEvent,
   type AuditFilters,
   type AuditSource,
+  type RecomputeRunRow,
   type TenantRollup,
 } from '@/lib/auditMath';
 import type { StaffAuditSnapshot } from '@/services/auditService';
@@ -24,6 +26,7 @@ import {
   CheckCircle2,
   Download,
   FileSpreadsheet,
+  History,
   Printer,
   Scale,
   Search,
@@ -78,7 +81,7 @@ const when = (iso: string) => {
 
 export default function ErpAuditClient({ snapshot }: { snapshot: StaffAuditSnapshot }) {
   const router = useRouter();
-  const [tab, setTab] = useState<'integrity' | 'tenants' | 'trail'>('integrity');
+  const [tab, setTab] = useState<'integrity' | 'tenants' | 'recompute' | 'trail'>('integrity');
   const [q, setQ] = useState('');
   const [source, setSource] = useState<AuditSource | 'all'>('all');
   const [merchantId, setMerchantId] = useState('');
@@ -257,6 +260,7 @@ export default function ErpAuditClient({ snapshot }: { snapshot: StaffAuditSnaps
           [
             ['integrity', 'Integrity', issueCount],
             ['tenants', 'Tenants', snapshot.tenantTotals.tenants],
+            ['recompute', 'Recompute runs', snapshot.recomputeRunTotals.runs],
             ['trail', 'Audit trail', snapshot.totals.total],
           ] as const
         ).map(([key, label, count]) => (
@@ -282,6 +286,12 @@ export default function ErpAuditClient({ snapshot }: { snapshot: StaffAuditSnaps
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-slate-200 hover:text-white"
           >
             <Building2 size={13} /> Tenants CSV ({sortedTenants.length})
+          </button>
+          <button
+            onClick={() => downloadCsv(csvName('erp-recompute-runs'), recomputeRunsCsv(snapshot.recomputeRuns))}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-slate-200 hover:text-white"
+          >
+            <History size={13} /> Run history CSV ({snapshot.recomputeRuns.length})
           </button>
           <button
             onClick={() => downloadCsv(csvName('erp-audit'), auditEventsCsv(filtered))}
@@ -600,6 +610,112 @@ export default function ErpAuditClient({ snapshot }: { snapshot: StaffAuditSnaps
             average cost, and document value is the sum of grand totals (taxable = subtotal + freight + loading −
             discount), both indicative working figures rather than a filed return.
           </p>
+        </div>
+      )}
+
+      {tab === 'recompute' && (
+        <div id="ss-audit-area" className="space-y-4">
+          {/* Summary across the runs in view. */}
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {(
+              [
+                [
+                  'Runs recorded',
+                  String(snapshot.recomputeRunTotals.runs),
+                  `${snapshot.recomputeRunTotals.manual} manual · ${snapshot.recomputeRunTotals.scheduled} scheduled` +
+                    (snapshot.recomputeRunTotals.unfinished > 0 ? ` · ${snapshot.recomputeRunTotals.unfinished} unfinished` : ''),
+                ],
+                [
+                  'Suppliers re-scored',
+                  String(snapshot.recomputeRunTotals.suppliersUpdated),
+                  'summed across the runs in view',
+                ],
+                [
+                  'Badges awarded',
+                  String(snapshot.recomputeRunTotals.badgesWritten),
+                  `${snapshot.recomputeRunTotals.badgesRevoked} revoked · ${snapshot.recomputeRunTotals.badgesRestored} restored`,
+                ],
+                [
+                  'Most recent run',
+                  snapshot.recomputeRunTotals.latestAt ? when(snapshot.recomputeRunTotals.latestAt) : '—',
+                  snapshot.recomputeRunTotals.earliestAt ? `history starts ${when(snapshot.recomputeRunTotals.earliestAt)}` : 'nothing recorded yet',
+                ],
+              ] as const
+            ).map(([label, value, sub]) => (
+              <div key={label} className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+                <p className="text-[10px] uppercase tracking-wide text-slate-500">{label}</p>
+                <p className="mt-1 font-mono text-xl font-bold text-slate-100">{value}</p>
+                <p className="mt-0.5 text-[11px] text-slate-500">{sub}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/60">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 p-4">
+              <div>
+                <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+                  <History size={15} className="text-ss-orange" /> Trust recompute run history
+                </h3>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                  Written by the recompute itself (migration <span className="font-mono">024</span>) and read here only — the
+                  desk has no write path to it. Append-only, so a run is never edited or removed; the four counts are what
+                  that run changed. Runs are not tenant-scoped: one recompute sweeps every supplier.
+                </p>
+              </div>
+            </div>
+
+            {!snapshot.recomputeLogAvailable ? (
+              <p className="p-5 text-xs text-slate-400">
+                The run history is not readable — migration <span className="font-mono">024</span> (
+                <span className="font-mono">trust_recompute_runs</span>) may not be applied. Until it is, a recompute leaves
+                only the score row&apos;s timestamp, with no record of who ran it or what it changed.
+              </p>
+            ) : snapshot.recomputeRuns.length === 0 ? (
+              <p className="p-5 text-xs text-slate-400">
+                No runs recorded yet. Press <span className="text-slate-300">Recompute trust scores</span> on the moderation
+                desk and the run will appear here with what it changed.
+              </p>
+            ) : (
+              <div className="max-h-[60vh] overflow-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="sticky top-0 bg-slate-900 text-slate-400">
+                    <tr className="border-b border-slate-800">
+                      <th className="py-2 pl-4 pr-3 font-semibold">Started</th>
+                      <th className="py-2 pr-3 font-semibold">Finished</th>
+                      <th className="py-2 pr-3 font-semibold">Actor</th>
+                      <th className="py-2 pr-3 font-semibold">Source</th>
+                      <th className="py-2 pr-3 text-right font-semibold">Suppliers</th>
+                      <th className="py-2 pr-3 text-right font-semibold">Awarded</th>
+                      <th className="py-2 pr-3 text-right font-semibold">Revoked</th>
+                      <th className="py-2 pr-4 text-right font-semibold">Restored</th>
+                    </tr>
+                  </thead>
+                  <tbody className="text-slate-300">
+                    {snapshot.recomputeRuns.map((r: RecomputeRunRow) => (
+                      <tr key={r.id} className="border-b border-slate-800/60">
+                        <td className="py-2 pl-4 pr-3 whitespace-nowrap font-mono">{when(r.started_at)}</td>
+                        <td className="py-2 pr-3 whitespace-nowrap font-mono text-slate-400">
+                          {r.finished_at ? when(r.finished_at) : <span className="text-amber-300">not finished</span>}
+                        </td>
+                        <td className="py-2 pr-3 whitespace-nowrap font-mono text-slate-400">
+                          {r.actor ? `${r.actor.slice(0, 8)}…` : 'system'}
+                        </td>
+                        <td className="py-2 pr-3 whitespace-nowrap">
+                          <span className="rounded-md bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-200">
+                            {r.source}
+                          </span>
+                        </td>
+                        <td className="py-2 pr-3 text-right font-mono">{r.suppliers_updated ?? 0}</td>
+                        <td className="py-2 pr-3 text-right font-mono">{r.badges_written ?? 0}</td>
+                        <td className="py-2 pr-3 text-right font-mono text-amber-300">{r.badges_revoked ?? 0}</td>
+                        <td className="py-2 pr-4 text-right font-mono text-emerald-300">{r.badges_restored ?? 0}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
       )}
 

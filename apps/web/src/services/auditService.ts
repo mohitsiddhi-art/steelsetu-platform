@@ -5,6 +5,7 @@ import {
   buildAuditEvents,
   checkIntegrity,
   issueKeysForAudit,
+  recomputeRunTotals,
   tenantRollup,
   tenantRollupTotals,
   voucherKey,
@@ -17,6 +18,7 @@ import {
   type ModerationActionRow,
   type OrderLite,
   type OrderStatusEventRow,
+  type RecomputeRunRow,
   type StockItemLite,
   type StockMovementLite,
   type TenantRollup,
@@ -82,6 +84,8 @@ export interface StaffAuditSnapshot {
     orders: number;
     stockItems: number;
     moderationActions: number;
+    /** Recompute runs in view (`trust_recompute_runs`). */
+    recomputeRuns: number;
   };
   /**
    * False when `moderation_actions` could not be read. Migration 023 may simply
@@ -89,6 +93,14 @@ export interface StaffAuditSnapshot {
    * it is reported as its own flag so the trail can say so plainly.
    */
   moderationLogAvailable: boolean;
+  /**
+   * The recompute's own run history (`trust_recompute_runs`, migration 024),
+   * newest first. Read-only here: the desk displays it and never writes it.
+   */
+  recomputeRuns: RecomputeRunRow[];
+  recomputeRunTotals: ReturnType<typeof recomputeRunTotals>;
+  /** False when migration 024 is not applied yet — reported, never alarmed. */
+  recomputeLogAvailable: boolean;
   /** True when a read failed — reported separately from "no rows". */
   readError: boolean;
   /**
@@ -180,7 +192,7 @@ export async function getStaffAuditSnapshot(
 
   // Bounded, newest-first reads, issued together. When a cursor is given, only
   // rows older than it are read — that is the whole paging mechanism.
-  const [ledgerRes, movementRes, docEventRes, docRes, orderRes, orderEventRes, itemRes, merchantRes, moderationRes] =
+  const [ledgerRes, movementRes, docEventRes, docRes, orderRes, orderEventRes, itemRes, merchantRes, moderationRes, recomputeRes] =
     await Promise.all([
       readWindow<Record<string, unknown>>(
         withBefore(
@@ -226,6 +238,12 @@ export async function getStaffAuditSnapshot(
           supabase.from('moderation_actions').select('*').order('created_at', { ascending: false }).limit(AUDIT_WINDOW),
           before
         )
+      ),
+      // The recompute's run history (migration 024). Its timestamp column is
+      // `started_at`, not `created_at`, so the trail cursor does not apply: this
+      // is a short, desk-level list of runs rather than a paged trail.
+      readWindow<RecomputeRunRow>(
+        supabase.from('trust_recompute_runs').select('*').order('started_at', { ascending: false }).limit(AUDIT_WINDOW)
       ),
     ]);
 
@@ -335,6 +353,7 @@ export async function getStaffAuditSnapshot(
     orders: orders.length,
     stockItems: stockItems.length,
     moderationActions: moderationRes.rows.length,
+    recomputeRuns: recomputeRes.rows.length,
   };
 
   const merchantOptions = new Map<string, string>();
@@ -386,6 +405,9 @@ export async function getStaffAuditSnapshot(
       .sort((a, b) => a.name.localeCompare(b.name)),
     counts,
     moderationLogAvailable: !moderationRes.error,
+    recomputeRuns: recomputeRes.rows,
+    recomputeRunTotals: recomputeRunTotals(recomputeRes.rows),
+    recomputeLogAvailable: !recomputeRes.error,
     cursor: { before: before ?? null, oldest, hasMore },
     readError:
       ledgerRes.error ||
