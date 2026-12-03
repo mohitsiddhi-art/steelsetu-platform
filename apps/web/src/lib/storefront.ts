@@ -114,6 +114,56 @@ export function tileThemeFor(product: Pick<SteelProduct, 'sku' | 'category'>): T
   };
 }
 
+/* ------------------------------------------------------------------ images --- */
+
+/**
+ * Where real product photography lives once it exists.
+ *
+ * The catalogue ships with **no** images (`products.image_url` is NULL for every
+ * seeded row), so the storefront draws a generated tile instead. These helpers
+ * define the one naming contract a dropped-in photo must follow, so the mapping
+ * script, the seed data and the component can never disagree about a filename.
+ */
+export const PRODUCT_IMAGE_DIR = '/images/products';
+
+/** The file extensions we accept, in priority order. */
+export const PRODUCT_IMAGE_EXTENSIONS = ['webp', 'jpg', 'jpeg', 'png', 'avif'] as const;
+
+/**
+ * The canonical filename for a product's photo — its SKU, slugified.
+ *
+ * `TMT-012-FE500D` → `tmt-012-fe500d.webp`. Deriving the name from the SKU (and
+ * not the display name) means a rename can never orphan a photo.
+ */
+export function productImageFilename(sku: string, extension = 'webp'): string {
+  const stem = sku
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+
+  return `${stem}.${extension.replace(/^\./, '')}`;
+}
+
+/** The public path for a product's photo, e.g. `/images/products/tmt-012-fe500d.webp`. */
+export function productImagePath(sku: string, extension = 'webp'): string {
+  return `${PRODUCT_IMAGE_DIR}/${productImageFilename(sku, extension)}`;
+}
+
+/**
+ * Resolve the image a product should render, or `null` to use the generated tile.
+ *
+ * Only **local** paths are honoured. A remote URL would need
+ * `images.remotePatterns` in `next.config.ts` — a deploy-config decision, not a
+ * storefront one — and an unfetchable URL would render a broken box, which is
+ * exactly what the tile exists to prevent.
+ */
+export function productImageSrc(imageUrl?: string | null): string | null {
+  const value = typeof imageUrl === 'string' ? imageUrl.trim() : '';
+  if (value.startsWith('/') && !value.startsWith('//')) return value;
+  return null;
+}
+
 /* ------------------------------------------------------------------ trending --- */
 
 /**

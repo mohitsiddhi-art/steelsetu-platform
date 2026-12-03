@@ -1,6 +1,9 @@
+'use client';
+
 import Image from 'next/image';
+import { useState } from 'react';
 import type { SteelProduct } from '@/types/steel';
-import { tileThemeFor, type TileGlyph } from '@/lib/storefront';
+import { productImageSrc, tileThemeFor, type TileGlyph } from '@/lib/storefront';
 
 /**
  * The visual for a product.
@@ -14,10 +17,14 @@ import { tileThemeFor, type TileGlyph } from '@/lib/storefront';
  * is nothing to download, nothing to add to `public/`, and no change to the CSP
  * or `next.config.ts`.
  *
- * A real image wins the moment one exists: a **local** `imageUrl` (`/…`) is
- * rendered through `next/image`. Remote hosts are intentionally not handled —
- * they would need `images.remotePatterns`, which is a deploy-config decision,
- * not a storefront one.
+ * A real photo wins the moment one exists: a **local** `imageUrl` (`/…`, i.e.
+ * `/images/products/<sku>.webp`) is rendered through `next/image`, and if that
+ * file is missing or fails to load, the tile takes over again — a product never
+ * renders as a broken image. That is why this is a client component: the
+ * fallback needs an `onError`.
+ *
+ * Remote hosts are intentionally not handled; they would need
+ * `images.remotePatterns`, which is a deploy-config decision.
  */
 
 interface ProductTileProps {
@@ -94,23 +101,25 @@ export default function ProductTile({
   variant = 'card',
   className = '',
 }: ProductTileProps) {
+  // Set when a real photo exists but could not be loaded, so the generated tile
+  // takes over rather than leaving a broken-image box in the catalogue.
+  const [imageFailed, setImageFailed] = useState(false);
+
   const aspect = ASPECT[variant];
   const frame = `relative overflow-hidden rounded-xl border border-slate-800/70 bg-slate-950 ${aspect}`;
 
-  const localImage =
-    typeof product.imageUrl === 'string' && product.imageUrl.startsWith('/')
-      ? product.imageUrl
-      : null;
+  const src = productImageSrc(product.imageUrl);
 
-  if (localImage) {
+  if (src && !imageFailed) {
     return (
       <div className={`${frame} ${className}`}>
         <Image
-          src={localImage}
+          src={src}
           alt={product.name}
           fill
           sizes={SIZES[variant]}
           className="object-cover"
+          onError={() => setImageFailed(true)}
         />
       </div>
     );
