@@ -40,6 +40,23 @@ export interface TrustRecomputeResult {
   /** Previously revoked badges the supplier earns again. */
   badgesRestored: number;
   computedAt: string;
+  /**
+   * Whether a row was recorded in `trust_recompute_runs` (migration 024).
+   *
+   * The recompute's real work — scores, badges — is already committed by this
+   * point, so a logging failure is reported rather than raised: losing a log
+   * line must never undo a completed run, and it must never be silently ignored
+   * either. `false` also covers the window before 024 is applied, when the table
+   * does not exist yet.
+   */
+  runLogged: boolean;
+}
+
+export interface TrustRecomputeOptions {
+  /** Who triggered the run. Left null for a system/scheduled run. */
+  actor?: string | null;
+  /** Distinguishes the button from a future scheduled job (DB CHECK enforced). */
+  source?: 'manual' | 'scheduled';
 }
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
@@ -62,7 +79,10 @@ export interface BadgeRule {
  * revocation path cannot drift apart. It is exported from there, not from here.
  */
 
-export async function recomputeSupplierTrustScores(): Promise<TrustRecomputeResult | null> {
+export async function recomputeSupplierTrustScores(
+  options: TrustRecomputeOptions = {}
+): Promise<TrustRecomputeResult | null> {
+  const startedAt = new Date().toISOString();
   const supabase = await createSupabaseServerClient();
 
   const [suppliers, complaints, claims, catalogue, existingBadges] = await Promise.all([
@@ -209,11 +229,36 @@ export async function recomputeSupplierTrustScores(): Promise<TrustRecomputeResu
     badgesRestored += ids.length;
   }
 
+  /* Record the run (migration 024). Deliberately last and deliberately
+     non-fatal: the scores and badges are already written, and a log line must
+     never be the reason a completed run looks failed. A missing table (024 not
+     applied) lands here too, and is reported rather than thrown. */
+  let runLogged = false;
+  {
+    const { error: logError } = await supabase.from('trust_recompute_runs').insert({
+      started_at: startedAt,
+      finished_at: new Date().toISOString(),
+      actor: options.actor ?? null,
+      source: options.source ?? 'manual',
+      suppliers_updated: scored.length,
+      badges_written: awarded.length,
+      badges_revoked: badgesRevoked,
+      badges_restored: badgesRestored,
+    });
+
+    if (logError) {
+      console.error('[trustRecompute] run log write failed (the run itself succeeded):', logError.message);
+    } else {
+      runLogged = true;
+    }
+  }
+
   return {
     suppliersUpdated: scored.length,
     badgesWritten: awarded.length,
     badgesRevoked,
     badgesRestored,
     computedAt,
+    runLogged,
   };
 }

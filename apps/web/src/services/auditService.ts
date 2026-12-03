@@ -92,6 +92,18 @@ export interface StaffAuditSnapshot {
   /** True when a read failed — reported separately from "no rows". */
   readError: boolean;
   /**
+   * Where this window sits in time. `oldest` is the oldest row in view, so
+   * "load older" asks for rows before it; `hasMore` says whether any trail hit
+   * the window, i.e. whether an older slice exists to ask for.
+   */
+  cursor: {
+    /** The `before` this window was opened with, if any. */
+    before: string | null;
+    /** The oldest timestamp in view (null when nothing was read). */
+    oldest: string | null;
+    hasMore: boolean;
+  };
+  /**
    * True when every ERP tenant table came back empty. With a staff session that
    * means either the platform genuinely has no ERP activity yet, or migration
    * `021` (staff cross-tenant read) is not applied — the two are
@@ -144,39 +156,76 @@ const ledgerRow = (r: Record<string, unknown>): LedgerEntryRow => {
   };
 };
 
-export async function getStaffAuditSnapshot(): Promise<StaffAuditSnapshot | null> {
+/**
+ * Apply the paging cursor to a PostgREST builder.
+ *
+ * The builders differ by table, so the cast is confined here: every one of them
+ * exposes `lt`, and narrowing the window is the only thing this does. Without a
+ * cursor the query is returned untouched, so the first page is unchanged.
+ */
+function withBefore<T>(query: T, before?: string): T {
+  if (!before) return query;
+  return (query as unknown as { lt(column: string, value: string): T }).lt('created_at', before);
+}
+
+export async function getStaffAuditSnapshot(
+  options: { before?: string } = {}
+): Promise<StaffAuditSnapshot | null> {
   const staff = await getStaffIdentity();
   if (!staff) return null;
 
+  const before = options.before && options.before.trim() !== '' ? options.before : undefined;
+
   const supabase = await createSupabaseServerClient();
 
-  // Bounded, newest-first reads, issued together.
+  // Bounded, newest-first reads, issued together. When a cursor is given, only
+  // rows older than it are read — that is the whole paging mechanism.
   const [ledgerRes, movementRes, docEventRes, docRes, orderRes, orderEventRes, itemRes, merchantRes, moderationRes] =
     await Promise.all([
       readWindow<Record<string, unknown>>(
-        supabase.from('ledger_entries').select('*').order('created_at', { ascending: false }).limit(AUDIT_WINDOW)
+        withBefore(
+          supabase.from('ledger_entries').select('*').order('created_at', { ascending: false }).limit(AUDIT_WINDOW),
+          before
+        )
       ),
       readWindow<StockMovementLite>(
-        supabase.from('stock_movements').select('*').order('created_at', { ascending: false }).limit(AUDIT_WINDOW)
+        withBefore(
+          supabase.from('stock_movements').select('*').order('created_at', { ascending: false }).limit(AUDIT_WINDOW),
+          before
+        )
       ),
       readWindow<DocumentStatusEventRow>(
-        supabase.from('erp_document_status_events').select('*').order('created_at', { ascending: false }).limit(AUDIT_WINDOW)
+        withBefore(
+          supabase.from('erp_document_status_events').select('*').order('created_at', { ascending: false }).limit(AUDIT_WINDOW),
+          before
+        )
       ),
       readWindow<ErpDocumentLite>(
-        supabase.from('erp_documents').select('*').order('created_at', { ascending: false }).limit(AUDIT_WINDOW)
+        withBefore(
+          supabase.from('erp_documents').select('*').order('created_at', { ascending: false }).limit(AUDIT_WINDOW),
+          before
+        )
       ),
       readWindow<OrderLite>(
-        supabase.from('orders').select('*').order('created_at', { ascending: false }).limit(AUDIT_WINDOW)
+        withBefore(supabase.from('orders').select('*').order('created_at', { ascending: false }).limit(AUDIT_WINDOW), before)
       ),
       readWindow<OrderStatusEventRow>(
-        supabase.from('order_status_events').select('*').order('created_at', { ascending: false }).limit(AUDIT_WINDOW)
+        withBefore(
+          supabase.from('order_status_events').select('*').order('created_at', { ascending: false }).limit(AUDIT_WINDOW),
+          before
+        )
       ),
+      // Reference data, not a trail: items and tenants are read whole, because a
+      // paged window should still be able to name the thing a row refers to.
       readWindow<StockItemLite>(supabase.from('stock_items').select('*').limit(AUDIT_WINDOW)),
       readWindow<MerchantLite>(supabase.from('merchants').select('id, legal_name').limit(AUDIT_WINDOW)),
       // Migration 023's log. Absent until it is applied, which is not an error:
       // the result is only ever reported as `moderationLogAvailable: false`.
       readWindow<ModerationActionRow>(
-        supabase.from('moderation_actions').select('*').order('created_at', { ascending: false }).limit(AUDIT_WINDOW)
+        withBefore(
+          supabase.from('moderation_actions').select('*').order('created_at', { ascending: false }).limit(AUDIT_WINDOW),
+          before
+        )
       ),
     ]);
 
@@ -296,6 +345,27 @@ export async function getStaffAuditSnapshot(): Promise<StaffAuditSnapshot | null
     }
   }
 
+  /* Paging: the oldest row in view is where the next "load older" starts, and a
+     window that hit its limit is what tells the desk an older slice exists. */
+  const oldest = [
+    ...ledger.map((r) => r.created_at),
+    ...stockMovements.map((r) => r.created_at),
+    ...documentStatusEvents.map((e) => e.created_at),
+    ...orders.map((o) => o.created_at),
+    ...orderStatusEvents.map((e) => e.created_at),
+    ...moderationRes.rows.map((e) => e.created_at),
+  ]
+    .filter(Boolean)
+    .reduce<string | null>((min, at) => (min === null || at < min ? at : min), null);
+
+  const hasMore =
+    ledgerRes.truncated ||
+    movementRes.truncated ||
+    docEventRes.truncated ||
+    orderRes.truncated ||
+    orderEventRes.truncated ||
+    moderationRes.truncated;
+
   return {
     staff: { id: staff.id, email: staff.email },
     window: AUDIT_WINDOW,
@@ -316,6 +386,7 @@ export async function getStaffAuditSnapshot(): Promise<StaffAuditSnapshot | null
       .sort((a, b) => a.name.localeCompare(b.name)),
     counts,
     moderationLogAvailable: !moderationRes.error,
+    cursor: { before: before ?? null, oldest, hasMore },
     readError:
       ledgerRes.error ||
       movementRes.error ||

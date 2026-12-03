@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   AUDIT_SOURCES,
   SOURCE_LABELS,
@@ -76,6 +77,7 @@ const when = (iso: string) => {
 };
 
 export default function ErpAuditClient({ snapshot }: { snapshot: StaffAuditSnapshot }) {
+  const router = useRouter();
   const [tab, setTab] = useState<'integrity' | 'tenants' | 'trail'>('integrity');
   const [q, setQ] = useState('');
   const [source, setSource] = useState<AuditSource | 'all'>('all');
@@ -177,6 +179,45 @@ export default function ErpAuditClient({ snapshot }: { snapshot: StaffAuditSnaps
             <span className="text-emerald-400"> Both trails were read whole.</span>
           )}
         </p>
+        {/* Paging: the window is a slice, not the whole history, and the desk
+            says so rather than implying it has seen everything. */}
+        <div className="mt-2 flex flex-wrap items-center gap-2 ss-no-print">
+          <span className="text-slate-500">
+            Window:{' '}
+            {snapshot.cursor.before ? (
+              <>
+                rows older than <span className="font-mono">{when(snapshot.cursor.before)}</span>
+              </>
+            ) : (
+              <>newest rows</>
+            )}
+            {snapshot.cursor.oldest && (
+              <>
+                {' '}
+                · oldest in view <span className="font-mono">{when(snapshot.cursor.oldest)}</span>
+              </>
+            )}
+          </span>
+          {snapshot.cursor.hasMore && snapshot.cursor.oldest && (
+            <button
+              onClick={() => router.push(`/admin/erp-audit?before=${encodeURIComponent(snapshot.cursor.oldest as string)}`)}
+              className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-[11px] font-bold text-slate-200 hover:text-white"
+            >
+              Load older →
+            </button>
+          )}
+          {!snapshot.cursor.hasMore && (
+            <span className="text-slate-500">· nothing further back — every trail was read whole</span>
+          )}
+          {snapshot.cursor.before && (
+            <button
+              onClick={() => router.push('/admin/erp-audit')}
+              className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-[11px] font-bold text-slate-200 hover:text-white"
+            >
+              ← Back to newest
+            </button>
+          )}
+        </div>
         {snapshot.readError && (
           <p className="mt-1.5 flex items-center gap-2 text-rose-300">
             <AlertTriangle size={13} /> A read failed. What follows is incomplete — treat an empty panel as “could not

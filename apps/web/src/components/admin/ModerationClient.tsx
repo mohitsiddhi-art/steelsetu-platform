@@ -69,12 +69,14 @@ export default function ModerationClient({ queues }: { queues: ModerationQueues 
     setRecomputing(false);
     if (result.ok) {
       // Badges move both ways now: revoked softly when no longer earned,
-      // restored when earned again — so the toast reports all four numbers.
+      // restored when earned again — so the toast reports all four numbers, and
+      // says plainly whether the run itself was recorded (migration 024).
       const revoked = result.badgesRevoked ?? 0;
       const restored = result.badgesRestored ?? 0;
+      const logged = result.runLogged === false ? ' Run log NOT written — see server logs.' : ' Run recorded.';
       flash(
         true,
-        `Trust scores recomputed — ${result.suppliersUpdated ?? 0} suppliers, ${result.badgesWritten ?? 0} badge awards, ${revoked} revoked, ${restored} restored.`
+        `Trust scores recomputed — ${result.suppliersUpdated ?? 0} suppliers, ${result.badgesWritten ?? 0} badge awards, ${revoked} revoked, ${restored} restored.${logged}`
       );
     } else {
       flash(false, result.error ?? 'Recompute failed.');

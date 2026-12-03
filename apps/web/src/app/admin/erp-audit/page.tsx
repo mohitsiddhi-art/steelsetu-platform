@@ -25,7 +25,11 @@ export const instant = false;
  *
  * A non-staff visitor gets no data at all — not an empty table, no payload.
  */
-export default async function ErpAuditPage() {
+export default async function ErpAuditPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   // Reads the admin cookie and the Supabase session (both of which consult the
   // clock), so the render is request-time by definition. `connection()` moves
   // it into Next.js's dynamic stage, where those reads are legal instead of an
@@ -63,7 +67,19 @@ export default async function ErpAuditPage() {
     );
   }
 
-  const snapshot = await getStaffAuditSnapshot();
+  // The paging cursor is the ONLY thing taken from the URL, and it is validated
+  // before it reaches a query. PostgREST serialises a timestamptz with an offset
+  // (`2026-12-03T01:51:33.123456+00:00`), so `Z` alone is not enough — an ISO
+  // timestamp with either form is accepted, and anything else is dropped rather
+  // than passed to PostgREST.
+  const params = await searchParams;
+  const rawBefore = Array.isArray(params.before) ? params.before[0] : params.before;
+  const before =
+    rawBefore && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/.test(rawBefore)
+      ? rawBefore
+      : undefined;
+
+  const snapshot = await getStaffAuditSnapshot({ before });
 
   // `getStaffAuditSnapshot` re-checks the same identity; a null here would mean
   // the session evaporated between the two calls, so fail closed rather than

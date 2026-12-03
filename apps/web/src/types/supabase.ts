@@ -585,6 +585,23 @@ export interface Database {
         Update: Partial<Database['public']['Tables']['trust_badges']['Insert']>;
         Relationships: [];
       };
+      trust_recompute_runs: {
+        Row: {
+          id: string;
+          started_at: string;
+          finished_at: string | null;
+          actor: string | null;
+          source: string;
+          suppliers_updated: number;
+          badges_written: number;
+          badges_revoked: number;
+          badges_restored: number;
+          note: string | null;
+        };
+        Insert: Partial<Database['public']['Tables']['trust_recompute_runs']['Row']>;
+        Update: Partial<Database['public']['Tables']['trust_recompute_runs']['Insert']>;
+        Relationships: [];
+      };
       supplier_badges: {
         Row: {
           id: string;
