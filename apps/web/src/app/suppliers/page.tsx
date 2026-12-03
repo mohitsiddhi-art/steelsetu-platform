@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { connection } from 'next/server';
 import { Suspense } from 'react';
 import MarketingHeader from '@/components/layout/MarketingHeader';
 import SiteFooter from '@/components/layout/SiteFooter';
@@ -13,7 +14,22 @@ export const metadata: Metadata = {
   alternates: { canonical: '/suppliers' },
 };
 
+/**
+ * The directory is live data read from Supabase, so this route must render at
+ * request time.
+ *
+ * It previously did not, and the consequence was silent: during static
+ * prerender Next aborts a `fetch()` once the prerender completes, so
+ * `getSuppliers()` caught that abort, returned `[]`, and the build shipped a
+ * page with **no suppliers at all** — a broken directory rather than a slow one.
+ * `instant = false` opts the route out of prerendering, and `connection()` in
+ * the loader (the component that actually fetches) keeps that fetch in the
+ * request phase, which is the same pattern `/products` uses for live rates.
+ */
+export const instant = false;
+
 async function SuppliersDirectoryLoader() {
+  await connection();
   const suppliers = await getSuppliers();
   return <SuppliersDirectoryClient initialSuppliers={suppliers} />;
 }
