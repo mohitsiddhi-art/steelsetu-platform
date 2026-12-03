@@ -7,14 +7,16 @@
  *
  * It is **read-only and filesystem-only** — it never touches the database. It
  * validates every file in `public/images/products/` against the naming contract
- * in `lib/storefront.ts`, reports what is present and what is still missing, and
- * prints the exact `UPDATE public.products SET image_url = …` statements for the
- * files that exist, so the desk can review and apply them deliberately.
+ * in `lib/storefront.ts`, reads each file's **real pixel dimensions** from its
+ * header, flags anything that will look wrong in the grid, reports what is
+ * present and what is still missing, and prints the exact
+ * `UPDATE public.products SET image_url = …` statements **for the files that
+ * exist**.
  *
  * Applying those statements is the only step that changes anything, and it is
  * intentionally left to a human.
  */
-import { readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
   PRODUCT_IMAGE_DIR,
@@ -22,33 +24,9 @@ import {
   productImageFilename,
   productImagePath,
 } from '../src/lib/storefront';
+import { EXPECTED_SKUS, auditPhoto, readImageSize } from './productPhotoAudit';
 
 const dir = resolve(process.cwd(), 'public', 'images', 'products');
-
-/** The catalogue this repo seeds — kept in sync by hand, used only for reporting. */
-const EXPECTED_SKUS = [
-  'MS-ANG-50-50-6',
-  'MS-CH-100-50',
-  'MS-SQ-025-6',
-  'CR-CL-060-IS513',
-  'CR-CL-100-IS513',
-  'GL-COIL-045-AZ70',
-  'GL-COIL-060-AZ150',
-  'GI-040-120GSM-REG',
-  'GI-047-080GSM',
-  'GI-PLAIN-060-120GSM',
-  'HR-CL-016-E350',
-  'HR-CL-025-E250',
-  'HR-CL-030-E250',
-  'PPGL-CL-035-AZ70',
-  'PPGL-CL-047-AZ150',
-  'GI-PRF-050-120GSM',
-  'PPGL-047-AZ150-GRY',
-  'PPGL-050-AZ150-BLU',
-  'PPGL-060-AZ150-RED',
-  'TMT-012-FE500D',
-  'TMT-016-FE550D',
-];
 
 const IMAGE_RE = new RegExp(`\\.(${PRODUCT_IMAGE_EXTENSIONS.join('|')})$`, 'i');
 
@@ -67,10 +45,31 @@ try {
   process.exit(2);
 }
 
-const present = new Map<string, { file: string; bytes: number }>();
+interface Found {
+  file: string;
+  bytes: number;
+  dimensions: string;
+  issues: string[];
+}
+
+const present = new Map<string, Found>();
 for (const file of files.sort()) {
-  const stem = file.replace(IMAGE_RE, '').toLowerCase();
-  present.set(stem, { file, bytes: statSync(join(dir, file)).size });
+  const stem = file.toLowerCase().replace(IMAGE_RE, '');
+  const path = join(dir, file);
+  const bytes = statSync(path).size;
+
+  // Judge the actual pixels, not the filename.
+  let dimensions = 'unreadable';
+  let issues: string[] = [];
+  try {
+    const size = readImageSize(readFileSync(path));
+    if (size) dimensions = `${size.width}×${size.height} ${size.format}`;
+    issues = auditPhoto(size, bytes);
+  } catch (error) {
+    issues = [`could not read the file: ${(error as Error).message}`];
+  }
+
+  present.set(stem, { file, bytes, dimensions, issues });
 }
 
 console.log(`\nproduct photo pre-flight — ${PRODUCT_IMAGE_DIR}\n`);
@@ -89,17 +88,19 @@ for (const sku of EXPECTED_SKUS) {
   }
 
   // The file must be named exactly per the contract, or the app cannot find it.
-  if (found.file.toLowerCase() !== productImageFilename(sku, found.file.split('.').pop()!).toLowerCase()) {
-    warnings.push(`${found.file} → expected ${productImageFilename(sku, found.file.split('.').pop()!)}`);
+  const expectedName = productImageFilename(sku, found.file.split('.').pop()!).toLowerCase();
+  if (found.file.toLowerCase() !== expectedName) {
+    found.issues.push(`named "${found.file}" but the contract expects "${expectedName}"`);
   }
 
-  if (found.bytes > 400 * 1024) {
-    warnings.push(`${found.file} is ${humanSize(found.bytes)} — consider resizing to ≤ 200 KB`);
-  }
-
+  const flag = found.issues.length > 0 ? 'FLAG' : 'OK  ';
   console.log(
-    `  PRESENT  ${sku.padEnd(24)} ${found.file.padEnd(28)} ${humanSize(found.bytes).padStart(8)}`
+    `  ${flag}     ${sku.padEnd(24)} ${found.file.padEnd(28)} ${humanSize(found.bytes).padStart(8)}  ${found.dimensions}`
   );
+  for (const issue of found.issues) {
+    console.log(`           ↳ ${issue}`);
+    warnings.push(`${found.file}: ${issue}`);
+  }
 }
 
 // Files in the folder that match the shape but map to no seeded SKU.
@@ -108,16 +109,26 @@ for (const [stem, info] of present) {
   if (!known) warnings.push(`${info.file} matches no seeded SKU — it would update nothing`);
 }
 
-console.log(`\n${EXPECTED_SKUS.length - missing} / ${EXPECTED_SKUS.length} products have a photo; ${missing} still on the generated tile.`);
+console.log(
+  `\n${EXPECTED_SKUS.length - missing} / ${EXPECTED_SKUS.length} products have a photo; ${missing} still on the generated tile.`
+);
 
 if (warnings.length > 0) {
-  console.log('\nwarnings:');
+  console.log(`\n${warnings.length} thing(s) to look at:`);
   for (const w of warnings) console.log(`  ! ${w}`);
+} else if (present.size > 0) {
+  console.log('\nNo naming, size or dimension issues found.');
 }
 
 if (present.size > 0) {
+  const flagged = [...present.values()].filter((f) => f.issues.length > 0).length;
   console.log('\n--- SQL to apply (review, then run deliberately) -------------------------\n');
-  for (const [stem, info] of [...present].sort()) {
+  if (flagged > 0) {
+    console.log(
+      `${flagged} of these file(s) are flagged above — fix those first, or the grid will reflow.\n`
+    );
+  }
+  for (const [stem] of [...present].sort()) {
     console.log(
       `UPDATE public.products SET image_url = '${productImagePath(stem)}'\n  WHERE lower(sku) = '${stem}';\n`
     );
