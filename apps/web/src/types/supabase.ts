@@ -591,6 +591,10 @@ export interface Database {
           supplier_id: string;
           badge_code: string;
           awarded_at: string;
+          /** NULL = active. Set when the recompute (or staff) withdraws the badge. */
+          revoked_at: string | null;
+          revoked_by: string | null;
+          revoke_reason: string | null;
         };
         Insert: Partial<Database['public']['Tables']['supplier_badges']['Row']> & {
           supplier_id: string;

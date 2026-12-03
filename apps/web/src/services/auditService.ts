@@ -14,6 +14,7 @@ import {
   type IntegrityReport,
   type LedgerEntryRow,
   type MerchantLite,
+  type ModerationActionRow,
   type OrderLite,
   type OrderStatusEventRow,
   type StockItemLite,
@@ -80,7 +81,14 @@ export interface StaffAuditSnapshot {
     orderEvents: number;
     orders: number;
     stockItems: number;
+    moderationActions: number;
   };
+  /**
+   * False when `moderation_actions` could not be read. Migration 023 may simply
+   * not be applied yet, which is not an error worth alarming the desk about —
+   * it is reported as its own flag so the trail can say so plainly.
+   */
+  moderationLogAvailable: boolean;
   /** True when a read failed — reported separately from "no rows". */
   readError: boolean;
   /**
@@ -143,7 +151,7 @@ export async function getStaffAuditSnapshot(): Promise<StaffAuditSnapshot | null
   const supabase = await createSupabaseServerClient();
 
   // Bounded, newest-first reads, issued together.
-  const [ledgerRes, movementRes, docEventRes, docRes, orderRes, orderEventRes, itemRes, merchantRes] =
+  const [ledgerRes, movementRes, docEventRes, docRes, orderRes, orderEventRes, itemRes, merchantRes, moderationRes] =
     await Promise.all([
       readWindow<Record<string, unknown>>(
         supabase.from('ledger_entries').select('*').order('created_at', { ascending: false }).limit(AUDIT_WINDOW)
@@ -165,6 +173,11 @@ export async function getStaffAuditSnapshot(): Promise<StaffAuditSnapshot | null
       ),
       readWindow<StockItemLite>(supabase.from('stock_items').select('*').limit(AUDIT_WINDOW)),
       readWindow<MerchantLite>(supabase.from('merchants').select('id, legal_name').limit(AUDIT_WINDOW)),
+      // Migration 023's log. Absent until it is applied, which is not an error:
+      // the result is only ever reported as `moderationLogAvailable: false`.
+      readWindow<ModerationActionRow>(
+        supabase.from('moderation_actions').select('*').order('created_at', { ascending: false }).limit(AUDIT_WINDOW)
+      ),
     ]);
 
   let ledger = ledgerRes.rows.map(ledgerRow);
@@ -261,6 +274,7 @@ export async function getStaffAuditSnapshot(): Promise<StaffAuditSnapshot | null
     documents,
     orderStatusEvents,
     orders,
+    moderationActions: moderationRes.rows,
     merchants,
   });
 
@@ -271,6 +285,7 @@ export async function getStaffAuditSnapshot(): Promise<StaffAuditSnapshot | null
     orderEvents: orderStatusEvents.length,
     orders: orders.length,
     stockItems: stockItems.length,
+    moderationActions: moderationRes.rows.length,
   };
 
   const merchantOptions = new Map<string, string>();
@@ -300,6 +315,7 @@ export async function getStaffAuditSnapshot(): Promise<StaffAuditSnapshot | null
       .map(([id, name]) => ({ id, name }))
       .sort((a, b) => a.name.localeCompare(b.name)),
     counts,
+    moderationLogAvailable: !moderationRes.error,
     readError:
       ledgerRes.error ||
       movementRes.error ||

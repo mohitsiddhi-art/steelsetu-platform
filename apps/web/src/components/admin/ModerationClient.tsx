@@ -68,9 +68,13 @@ export default function ModerationClient({ queues }: { queues: ModerationQueues 
     const result = await recomputeTrustScoresAction();
     setRecomputing(false);
     if (result.ok) {
+      // Badges move both ways now: revoked softly when no longer earned,
+      // restored when earned again — so the toast reports all four numbers.
+      const revoked = result.badgesRevoked ?? 0;
+      const restored = result.badgesRestored ?? 0;
       flash(
         true,
-        `Trust scores recomputed — ${result.suppliersUpdated ?? 0} suppliers, ${result.badgesWritten ?? 0} badge awards.`
+        `Trust scores recomputed — ${result.suppliersUpdated ?? 0} suppliers, ${result.badgesWritten ?? 0} badge awards, ${revoked} revoked, ${restored} restored.`
       );
     } else {
       flash(false, result.error ?? 'Recompute failed.');

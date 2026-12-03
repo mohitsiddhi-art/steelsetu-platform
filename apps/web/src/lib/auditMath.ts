@@ -97,6 +97,24 @@ export interface OrderStatusEventRow {
   created_at: string;
 }
 
+/**
+ * One row of `public.moderation_actions` (migration 023) — one changed field.
+ * Written by a trigger, so it exists even for actions taken by a code path that
+ * forgot to log anything; SELECT-only to staff.
+ */
+export interface ModerationActionRow {
+  id: string;
+  created_at: string;
+  actor?: string | null;
+  actor_staff?: boolean | null;
+  table_name: string;
+  row_id: string;
+  column_name: string;
+  from_value?: string | null;
+  to_value?: string | null;
+  note?: string | null;
+}
+
 export interface OrderLite {
   id: string;
   order_ref?: string | null;
@@ -500,13 +518,14 @@ export function checkIntegrity(input: {
 
 /* ------------------------------------------------------------------ trail --- */
 
-export type AuditSource = 'erp_document_status' | 'order_status' | 'stock_movement' | 'ledger_entry';
+export type AuditSource = 'erp_document_status' | 'order_status' | 'stock_movement' | 'ledger_entry' | 'moderation_action';
 
 export const AUDIT_SOURCES: AuditSource[] = [
   'erp_document_status',
   'order_status',
   'stock_movement',
   'ledger_entry',
+  'moderation_action',
 ];
 
 export const SOURCE_LABELS: Record<AuditSource, string> = {
@@ -514,6 +533,7 @@ export const SOURCE_LABELS: Record<AuditSource, string> = {
   order_status: 'Order status',
   stock_movement: 'Stock movement',
   ledger_entry: 'Ledger entry',
+  moderation_action: 'Moderation action',
 };
 
 /** One flat shape for all four trails, so one search and one CSV spans them. */
@@ -548,6 +568,7 @@ export interface AuditInput {
   documents?: ErpDocumentLite[];
   orderStatusEvents: OrderStatusEventRow[];
   orders?: OrderLite[];
+  moderationActions?: ModerationActionRow[];
   merchants?: MerchantLite[];
   /** actor uuid → label (an email when the desk knows one). */
   actorLabels?: Record<string, string>;
@@ -708,6 +729,36 @@ export function buildAuditEvents(input: AuditInput): AuditEvent[] {
         balanced,
         parties: parties || null,
         narration,
+      },
+    });
+  }
+
+  /* Moderation / status changes (migration 023) — one row per changed field. */
+  for (const e of input.moderationActions ?? []) {
+    const subject = e.table_name.replace(/_/g, ' ');
+    const shortRow = e.row_id.length > 10 ? `${e.row_id.slice(0, 8)}…` : e.row_id;
+    events.push({
+      key: `moderation_action:${e.id}`,
+      id: e.id,
+      source: 'moderation_action',
+      at: e.created_at,
+      merchantId: null,
+      merchantName: null,
+      actorId: e.actor ?? null,
+      actorLabel: `${actor(e.actor, labels) ?? 'unknown'}${e.actor_staff ? ' (staff)' : ''}`,
+      entityId: e.row_id,
+      entityLabel: `${shortRow} ${e.column_name}`,
+      action: `${e.from_value ?? '—'} → ${e.to_value ?? '—'}`,
+      summary: `${subject} ${e.column_name} went ${e.from_value ?? '—'} → ${e.to_value ?? '—'}${e.note ? ` — ${short(e.note)}` : ''}`,
+      amountInr: null,
+      detail: {
+        tableName: e.table_name,
+        rowId: e.row_id,
+        columnName: e.column_name,
+        fromValue: e.from_value ?? null,
+        toValue: e.to_value ?? null,
+        note: e.note ?? null,
+        actorStaff: e.actor_staff ?? null,
       },
     });
   }

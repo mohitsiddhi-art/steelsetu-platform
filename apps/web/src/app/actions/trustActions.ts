@@ -16,6 +16,8 @@ export interface TrustRecomputeActionResult {
   error?: string;
   suppliersUpdated?: number;
   badgesWritten?: number;
+  badgesRevoked?: number;
+  badgesRestored?: number;
 }
 
 export async function recomputeTrustScoresAction(): Promise<TrustRecomputeActionResult> {
@@ -33,5 +35,7 @@ export async function recomputeTrustScoresAction(): Promise<TrustRecomputeAction
     ok: true,
     suppliersUpdated: result.suppliersUpdated,
     badgesWritten: result.badgesWritten,
+    badgesRevoked: result.badgesRevoked,
+    badgesRestored: result.badgesRestored,
   };
 }

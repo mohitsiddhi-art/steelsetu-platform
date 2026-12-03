@@ -1,4 +1,5 @@
 import { createSupabaseServerClient } from '@/lib/supabaseServer';
+import { badgeEarned, revocationReasonForCode, type BadgeEligibilityInput } from '@/lib/trustBadgeRules';
 import type { Database } from '@/types/supabase';
 
 /**
@@ -16,17 +17,28 @@ import type { Database } from '@/types/supabase';
  *   * a penalty from **non-rejected complaints** (`complaints`) and
  *     **non-rejected quality claims** (`quality_claims`) filed against them.
  *
- * Idempotent and non-destructive: the score rows are upserted (`ON CONFLICT
- * supplier_id`) and badges are inserted with `ON CONFLICT DO NOTHING`. There is
- * no DELETE — running it repeatedly yields the same result and never removes a
- * row.
+ * Badges are now kept in step in both directions (migration 022). The award and
+ * the **revocation** both go through one predicate — `badgeEarned()` — so the
+ * two can never disagree: a badge is revoked exactly when the rule that would
+ * have awarded it no longer passes, and it is restored when it passes again.
+ * Revocation is **soft**: the row keeps `awarded_at` and gains `revoked_at` /
+ * `revoke_reason`. Nothing is ever deleted, so the award history survives.
+ *
+ * Idempotent: scores are upserted by `supplier_id`, badges are inserted with
+ * `ON CONFLICT DO NOTHING`, and the revoke/restore updates only touch rows whose
+ * state is wrong — a second run writes nothing.
  */
 
 type TrustScoreInsert = Database['public']['Tables']['supplier_trust_scores']['Insert'];
 
 export interface TrustRecomputeResult {
   suppliersUpdated: number;
+  /** Badges inserted for the first time. */
   badgesWritten: number;
+  /** Badges a supplier no longer earns — soft-revoked, never deleted. */
+  badgesRevoked: number;
+  /** Previously revoked badges the supplier earns again. */
+  badgesRestored: number;
   computedAt: string;
 }
 
@@ -39,18 +51,36 @@ function tierFor(score: number): string {
   return 'bronze';
 }
 
+export interface BadgeRule {
+  code: string;
+  min_score?: number | string | null;
+}
+
+/**
+ * The single definition of "this supplier earns this badge" now lives in
+ * `lib/trustBadgeRules.ts` (`badgeEarned`), so the award path and the
+ * revocation path cannot drift apart. It is exported from there, not from here.
+ */
+
 export async function recomputeSupplierTrustScores(): Promise<TrustRecomputeResult | null> {
   const supabase = await createSupabaseServerClient();
 
-  const [suppliers, complaints, claims, catalogue] = await Promise.all([
+  const [suppliers, complaints, claims, catalogue, existingBadges] = await Promise.all([
     supabase.from('suppliers').select('id, supplier_type, rating, review_count, is_verified, is_featured'),
     supabase.from('complaints').select('supplier_id, status'),
     supabase.from('quality_claims').select('supplier_id, resolution_status'),
     supabase.from('trust_badges').select('code, min_score'),
+    supabase.from('supplier_badges').select('id, supplier_id, badge_code, revoked_at'),
   ]);
 
   if (suppliers.error || !suppliers.data) {
     console.error('[trustRecompute] supplier read failed:', suppliers.error?.message);
+    return null;
+  }
+  if (existingBadges.error) {
+    // Without the current badge state we cannot revoke safely — bail rather than
+    // half-sync and leave a supplier holding a badge nobody can justify.
+    console.error('[trustRecompute] badge read failed:', existingBadges.error.message);
     return null;
   }
 
@@ -89,7 +119,10 @@ export async function recomputeSupplierTrustScores(): Promise<TrustRecomputeResu
       last_computed_at: computedAt,
       updated_at: computedAt,
     };
-    return { row, supplierType: s.supplier_type, complaintCount };
+    return {
+      row,
+      eligibility: { supplierType: s.supplier_type, complaintCount, trustScore } satisfies BadgeEligibilityInput,
+    };
   });
 
   const { error: scoreError } = await supabase
@@ -101,22 +134,26 @@ export async function recomputeSupplierTrustScores(): Promise<TrustRecomputeResu
     return null;
   }
 
-  // Earned badges — insert-only, ON CONFLICT DO NOTHING (no destructive sync).
-  const badges: { supplier_id: string; badge_code: string }[] = [];
-  const badgesByCode = catalogue.data ?? [];
+  const catalogueByCode = new Map((catalogue.data ?? []).map((b) => [b.code, b] as const));
+
+  /* Earned set per supplier, from the one predicate. */
+  const desiredBySupplier = new Map<string, Set<string>>();
+  const awarded: { supplier_id: string; badge_code: string }[] = [];
   for (const s of scored) {
-    for (const b of badgesByCode) {
-      if ((s.row.trust_score ?? 0) < Number(b.min_score)) continue;
-      if (b.code === 'mill_certified' && s.supplierType !== 'mill') continue;
-      if (b.code === 'zero_dispute' && s.complaintCount > 0) continue;
-      badges.push({ supplier_id: s.row.supplier_id, badge_code: b.code });
+    const earned = new Set<string>();
+    for (const b of catalogue.data ?? []) {
+      if (!badgeEarned(s.eligibility, b)) continue;
+      earned.add(b.code);
+      awarded.push({ supplier_id: s.row.supplier_id, badge_code: b.code });
     }
+    desiredBySupplier.set(s.row.supplier_id, earned);
   }
 
-  if (badges.length > 0) {
+  /* Awards: insert-only, ON CONFLICT DO NOTHING (never destructive). */
+  if (awarded.length > 0) {
     const { error: badgeError } = await supabase
       .from('supplier_badges')
-      .upsert(badges, { onConflict: 'supplier_id,badge_code', ignoreDuplicates: true });
+      .upsert(awarded, { onConflict: 'supplier_id,badge_code', ignoreDuplicates: true });
 
     if (badgeError) {
       console.error('[trustRecompute] badge upsert failed:', badgeError.message);
@@ -124,9 +161,59 @@ export async function recomputeSupplierTrustScores(): Promise<TrustRecomputeResu
     }
   }
 
+  /* Which existing rows are in the wrong state, grouped by badge code so the
+     sync is a handful of statements rather than one per row. */
+  const revokeByCode = new Map<string, string[]>();
+  const restoreByCode = new Map<string, string[]>();
+
+  for (const row of existingBadges.data ?? []) {
+    const desired = desiredBySupplier.get(row.supplier_id);
+    // A badge on a supplier outside this run's scope is left alone.
+    if (!desired) continue;
+    const earned = desired.has(row.badge_code);
+    const active = row.revoked_at === null;
+
+    if (active && !earned) revokeByCode.set(row.badge_code, [...(revokeByCode.get(row.badge_code) ?? []), row.id]);
+    if (!active && earned) restoreByCode.set(row.badge_code, [...(restoreByCode.get(row.badge_code) ?? []), row.id]);
+  }
+
+  let badgesRevoked = 0;
+  for (const [code, ids] of revokeByCode) {
+    // The reason is per badge code, because the code is what was not earned; the
+    // supplier's own numbers are on its score row, and its `awarded_at` is left
+    // untouched, so the history of the award survives the revocation.
+    const badge = catalogueByCode.get(code) ?? { code };
+    const { error } = await supabase
+      .from('supplier_badges')
+      .update({ revoked_at: computedAt, revoked_by: null, revoke_reason: revocationReasonForCode(badge) })
+      .in('id', ids);
+
+    if (error) {
+      console.error(`[trustRecompute] revoke of ${code} failed:`, error.message);
+      return null;
+    }
+    badgesRevoked += ids.length;
+  }
+
+  let badgesRestored = 0;
+  for (const [code, ids] of restoreByCode) {
+    const { error } = await supabase
+      .from('supplier_badges')
+      .update({ revoked_at: null, revoked_by: null, revoke_reason: null })
+      .in('id', ids);
+
+    if (error) {
+      console.error(`[trustRecompute] restore of ${code} failed:`, error.message);
+      return null;
+    }
+    badgesRestored += ids.length;
+  }
+
   return {
     suppliersUpdated: scored.length,
-    badgesWritten: badges.length,
+    badgesWritten: awarded.length,
+    badgesRevoked,
+    badgesRestored,
     computedAt,
   };
 }

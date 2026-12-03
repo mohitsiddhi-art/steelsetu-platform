@@ -183,6 +183,16 @@ export default function ErpAuditClient({ snapshot }: { snapshot: StaffAuditSnaps
             look”, not as “nothing to see”.
           </p>
         )}
+        {!snapshot.moderationLogAvailable && !snapshot.readError && (
+          <p className="mt-1.5 flex items-start gap-2 text-slate-400">
+            <AlertTriangle size={13} className="mt-0.5 shrink-0" />
+            <span>
+              The moderation action log is not readable — the additive migration <span className="font-mono">023</span>{' '}
+              (append-only <span className="font-mono">moderation_actions</span>) is probably not applied yet. Until it
+              is, a moderation decision overwrites the previous value and leaves no trail.
+            </span>
+          </p>
+        )}
         {snapshot.erpTrailEmpty && !snapshot.readError && (
           <p className="mt-1.5 flex items-start gap-2 text-amber-300">
             <AlertTriangle size={13} className="mt-0.5 shrink-0" />
@@ -394,6 +404,7 @@ export default function ErpAuditClient({ snapshot }: { snapshot: StaffAuditSnaps
                   ['Stock movements', snapshot.counts.stockMovements, snapshot.truncated.movements],
                   ['Document status events', snapshot.counts.documentEvents, snapshot.truncated.documentEvents],
                   ['Order status events', snapshot.counts.orderEvents, snapshot.truncated.orderEvents],
+                  ['Moderation actions', snapshot.counts.moderationActions, false],
                   ['Orders', snapshot.counts.orders, false],
                   ['Stock items', snapshot.counts.stockItems, false],
                 ] as const
@@ -574,7 +585,7 @@ export default function ErpAuditClient({ snapshot }: { snapshot: StaffAuditSnaps
                   onChange={(e) => setSource(e.target.value as AuditSource | 'all')}
                   className="mt-1 block rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200"
                 >
-                  <option value="all">All four trails</option>
+                  <option value="all">All five trails</option>
                   {AUDIT_SOURCES.map((s) => (
                     <option key={s} value={s}>
                       {SOURCE_LABELS[s]}
