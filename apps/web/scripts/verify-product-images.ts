@@ -8,10 +8,13 @@
  * It is **read-only and filesystem-only** — it never touches the database. It
  * validates every file in `public/images/products/` against the naming contract
  * in `lib/storefront.ts`, reads each file's **real pixel dimensions** from its
- * header, flags anything that will look wrong in the grid, reports what is
- * present and what is still missing, and prints the exact
- * `UPDATE public.products SET image_url = …` statements **for the files that
- * exist**.
+ * header, flags anything that will look wrong in the grid, and reports what is
+ * present and what is still missing.
+ *
+ * It prints the `UPDATE public.products SET image_url = …` statements **only
+ * when no present file is flagged** — i.e. `flagged === 0`. A single dimension,
+ * aspect, size or naming problem withholds *all* SQL, so the only statements
+ * that ever reach review are the ones backed entirely by clean files.
  *
  * Applying those statements is the only step that changes anything, and it is
  * intentionally left to a human.
@@ -120,20 +123,32 @@ if (warnings.length > 0) {
   console.log('\nNo naming, size or dimension issues found.');
 }
 
-if (present.size > 0) {
-  const flagged = [...present.values()].filter((f) => f.issues.length > 0).length;
-  console.log('\n--- SQL to apply (review, then run deliberately) -------------------------\n');
-  if (flagged > 0) {
-    console.log(
-      `${flagged} of these file(s) are flagged above — fix those first, or the grid will reflow.\n`
-    );
-  }
-  for (const [stem] of [...present].sort()) {
-    console.log(
-      `UPDATE public.products SET image_url = '${productImagePath(stem)}'\n  WHERE lower(sku) = '${stem}';\n`
-    );
-  }
-  console.log('---------------------------------------------------------------------------\n');
-} else {
+if (present.size === 0) {
   console.log('\nNo photos yet — nothing to apply. The generated tiles stay in place.\n');
+} else {
+  const flagged = [...present.values()].filter((f) => f.issues.length > 0);
+
+  if (flagged.length > 0) {
+    // All-or-nothing: a single flag withholds every statement, so nothing
+    // partly-verified can reach review.
+    console.log(
+      `\nSQL withheld — ${flagged.length} of ${present.size} file(s) are flagged above.\n` +
+        'Fix every flag and run this again: the UPDATE statements appear only when\n' +
+        'every present file passes (flagged === 0).\n'
+    );
+    for (const f of flagged) console.log(`  ! ${f.file}`);
+    console.log('');
+  } else {
+    console.log('\n--- SQL to apply (review, then run deliberately) -------------------------\n');
+    for (const [, found] of [...present].sort()) {
+      // The extension must be the file's real one — a .jpg is served as .jpg,
+      // not silently relabelled .webp, or the URL would 404 and fall back.
+      const ext = found.file.split('.').pop()!;
+      const stem = found.file.slice(0, found.file.length - ext.length - 1).toLowerCase();
+      console.log(
+        `UPDATE public.products SET image_url = '${productImagePath(stem, ext)}'\n  WHERE lower(sku) = '${stem}';\n`
+      );
+    }
+    console.log('---------------------------------------------------------------------------\n');
+  }
 }
