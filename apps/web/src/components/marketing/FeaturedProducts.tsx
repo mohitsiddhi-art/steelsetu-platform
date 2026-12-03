@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { SteelProduct } from '@/types/steel';
 import { formatInr, formatMm, formatTons } from '@/lib/format';
+import ProductTile from '@/components/catalog/ProductTile';
 import Reveal from './Reveal';
 import TiltCard from './TiltCard';
 
@@ -18,32 +19,54 @@ import TiltCard from './TiltCard';
  * Six sponsored items. Every card carries the full specification the brief
  * asks for: name, brand, grade/spec, size/thickness, unit, colour, price
  * range, city, supplier, verified badge and a WhatsApp CTA to 919883051500.
+ *
+ * The copy and the rank chip are props so the same card grid can also render
+ * the deterministic **trending** strip (`TrendingProducts`) without a second,
+ * drifting copy of this markup.
  */
+export interface FeaturedProductsProps {
+  products: SteelProduct[];
+  /** Section eyebrow. */
+  eyebrow?: string;
+  heading?: string;
+  blurb?: string;
+  /** Unique id for the section's `aria-labelledby`. */
+  headingId?: string;
+  /** Show a 1-based rank chip on each card (the trending strip does). */
+  showRank?: boolean;
+  /** How many cards to render. */
+  limit?: number;
+}
+
 export default function FeaturedProducts({
   products,
-}: {
-  products: SteelProduct[];
-}) {
+  eyebrow = 'Sponsored Listings',
+  heading = 'Featured Products',
+  blurb = 'Live stock from the Burrabazar yard, priced for bulk dispatch.',
+  headingId = 'featured-heading',
+  showRank = false,
+  limit = 6,
+}: FeaturedProductsProps) {
   if (products.length === 0) return null;
 
   return (
     <section
       data-layer="marketing"
       className="relative py-24"
-      aria-labelledby="featured-heading"
+      aria-labelledby={headingId}
     >
       <div className="ss-container">
         <Reveal className="flex flex-col items-start justify-between gap-5 sm:flex-row sm:items-end">
           <div>
-            <p className="ss-eyebrow text-ss-orange">Sponsored Listings</p>
+            <p className="ss-eyebrow text-ss-orange">{eyebrow}</p>
             <h2
-              id="featured-heading"
+              id={headingId}
               className="ss-h2 mt-3 text-3xl text-white sm:text-4xl"
             >
-              Featured Products
+              {heading}
             </h2>
             <p className="mt-4 max-w-xl text-[0.95rem] leading-relaxed text-slate-400">
-              Live stock from the Burrabazar yard, priced for bulk dispatch.
+              {blurb}
             </p>
           </div>
 
@@ -57,7 +80,7 @@ export default function FeaturedProducts({
         </Reveal>
 
         <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {products.slice(0, 6).map((product, i) => {
+          {products.slice(0, limit).map((product, i) => {
             const priceMin = product.priceRangeMinPerTonInr ?? product.pricePerTonInr;
             const priceMax = product.priceRangeMaxPerTonInr ?? product.pricePerTonInr;
 
@@ -73,6 +96,9 @@ export default function FeaturedProducts({
               <Reveal key={product.id} delay={i * 70}>
                 <TiltCard className="h-full" max={4}>
                   <article className="ss-glass group flex h-full flex-col overflow-hidden rounded-2xl transition-colors hover:border-ss-blue/40">
+                    {/* Deterministic SKU-keyed visual, same tile as the catalogue. */}
+                    <ProductTile product={product} variant="strip" className="m-4 mb-0 rounded-xl" />
+
                     {/* Header strip */}
                     <div className="flex items-start justify-between gap-3 border-b border-white/10 p-5 pb-4">
                       <div className="min-w-0">
@@ -90,12 +116,20 @@ export default function FeaturedProducts({
                         </p>
                       </div>
 
-                      {product.isVerified && (
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[0.62rem] font-bold uppercase tracking-wider text-emerald-300">
-                          <BadgeCheck className="h-3 w-3" aria-hidden="true" />
-                          Verified
-                        </span>
-                      )}
+                      <div className="flex shrink-0 flex-col items-end gap-1.5">
+                        {showRank && (
+                          <span className="inline-flex items-center rounded-full border border-white/15 bg-white/5 px-2 py-0.5 font-mono text-[0.62rem] font-bold text-slate-300">
+                            <span className="sr-only">Rank </span>#{i + 1}
+                          </span>
+                        )}
+
+                        {product.isVerified && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[0.62rem] font-bold uppercase tracking-wider text-emerald-300">
+                            <BadgeCheck className="h-3 w-3" aria-hidden="true" />
+                            Verified
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     {/* Spec grid */}
@@ -179,6 +213,15 @@ export default function FeaturedProducts({
             );
           })}
         </div>
+
+        {/*
+          These cards show an indicative per-ton band, so the same disclaimer
+          the catalogue cards and the detail page carry belongs here too — the
+          wording is byte-identical to theirs on purpose.
+        */}
+        <p className="mt-6 text-[0.72rem] leading-relaxed text-slate-500">
+          * Approx. / Indicative ex-mill rates (exclusive of GST, freight, loading) — confirm before order.
+        </p>
       </div>
     </section>
   );

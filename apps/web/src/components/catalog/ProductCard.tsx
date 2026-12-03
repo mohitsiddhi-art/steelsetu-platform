@@ -2,9 +2,10 @@
 
 import Link from 'next/link';
 import { SteelProduct } from '@/types/steel';
-import { formatInr, formatTons } from '@/lib/format';
+import { formatInr, formatMm, formatTons } from '@/lib/format';
 import { getApproxWeightPerPiece } from '@/lib/costEstimator';
 import RfqModal from '@/components/common/RfqModal';
+import ProductTile from '@/components/catalog/ProductTile';
 import WhatsAppButton from '@/components/catalog/WhatsAppButton';
 import AddToShortlistButton from '@/components/marketplace/AddToShortlistButton';
 import { useState, useTransition } from 'react';
@@ -81,9 +82,12 @@ export default function ProductCard({ product, categoryLabel }: ProductCardProps
 
   return (
     <>
-      <article className="group relative flex flex-col rounded-2xl border border-slate-800/80 bg-gradient-to-b from-slate-900/90 to-[#0B132B]/90 p-5 transition-all hover:border-blue-500/50 hover:shadow-2xl hover:shadow-blue-500/10"
+      <article className="group relative flex flex-col rounded-2xl border border-slate-800/80 bg-gradient-to-b from-slate-900/90 to-[#0B132B]/90 p-4 transition-all hover:border-blue-500/50 hover:shadow-2xl hover:shadow-blue-500/10 sm:p-5"
         style={{ boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.08)' }}
       >
+        {/* The visual anchor: a deterministic, SKU-keyed tile. */}
+        <ProductTile product={product} variant="card" className="mb-3" />
+
         {/* Top Metallic Visual Header */}
         <div className="flex items-start justify-between gap-3 mb-3">
           <div className="min-w-0">
@@ -116,8 +120,24 @@ export default function ProductCard({ product, categoryLabel }: ProductCardProps
           <span className="text-[10px] uppercase font-bold tracking-wider opacity-80">Verified</span>
         </div>
 
+        {/* Dimensional spec — the fields the catalogue actually carries. */}
+        <dl className="mt-2 grid grid-cols-3 gap-x-3 gap-y-1.5 rounded-lg border border-slate-800/70 bg-slate-950/50 px-2.5 py-2 text-[10px]">
+          <div className="min-w-0">
+            <dt className="font-mono uppercase tracking-wider text-slate-500">Thickness</dt>
+            <dd className="mt-0.5 truncate font-mono text-slate-200">{formatMm(product.thicknessMm)}</dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="font-mono uppercase tracking-wider text-slate-500">Width</dt>
+            <dd className="mt-0.5 truncate font-mono text-slate-200">{formatMm(product.widthMm)}</dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="font-mono uppercase tracking-wider text-slate-500">Coating</dt>
+            <dd className="mt-0.5 truncate font-mono text-slate-200">{product.coating}</dd>
+          </div>
+        </dl>
+
         {product.grade && (
-          <p className="text-[11px] text-slate-400">
+          <p className="mt-2 text-[11px] text-slate-400">
             <span className="text-slate-500">Specification:</span> <span className="text-slate-200 font-mono">{product.grade}</span>
           </p>
         )}
@@ -149,12 +169,12 @@ export default function ProductCard({ product, categoryLabel }: ProductCardProps
         </div>
 
         {/* Loss Aversion Framing & Mandatory Policy */}
-        <div className="mt-3 space-y-1.5">
-          <div className="flex items-center gap-1.5 rounded-lg bg-blue-950/50 p-2 text-[10px] text-blue-300 border border-blue-800/60 font-medium">
+        <div className="mt-3 space-y-1">
+          <div className="flex items-center gap-1.5 rounded-lg bg-blue-950/50 px-2 py-1.5 text-[10px] leading-tight text-blue-300 border border-blue-800/60 font-medium sm:py-2">
             <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
             <span>Risk Protection: Verified Mill-Edge / ISI Gauge — Avoid 8–12% under-gauge market loss.</span>
           </div>
-          <div className="flex items-start gap-1.5 rounded-lg bg-slate-950/80 p-2 text-[10px] text-slate-400 border border-slate-800/80">
+          <div className="flex items-start gap-1.5 rounded-lg bg-slate-950/80 px-2 py-1.5 text-[10px] leading-tight text-slate-400 border border-slate-800/80 sm:py-2">
             <span>* Approx. / Indicative ex-mill rates (exclusive of GST, freight, loading) — confirm before order.</span>
           </div>
         </div>

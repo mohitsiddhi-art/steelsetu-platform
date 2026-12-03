@@ -6,6 +6,7 @@ import { getProductById, getProducts, CATEGORY_LABELS } from '@/services/catalog
 import { SteelProduct } from '@/types/steel';
 import { formatInr, formatMm, formatSpecValue, formatTons, humanizeSpecKey } from '@/lib/format';
 import RfqModal from '@/components/catalog/ProductDetailRfq';
+import ProductTile from '@/components/catalog/ProductTile';
 import WhatsAppButton from '@/components/catalog/WhatsAppButton';
 import { ArrowLeft, Factory, Package, Ruler, ScrollText, ShieldCheck } from 'lucide-react';
 
@@ -93,6 +94,9 @@ export default async function ProductDetailPage({ params }: ProductDetailProps) 
               </div>
             </header>
 
+            {/* The same deterministic SKU-keyed visual the catalogue uses. */}
+            <ProductTile product={product} variant="hero" />
+
             {/* Dimensional spec */}
             <section>
               <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-200">
@@ -167,8 +171,8 @@ export default async function ProductDetailPage({ params }: ProductDetailProps) 
                   </span>
                   <span className="text-xs text-slate-500">/{product.uom || 'MT'}</span>
                 </div>
-                <p className="mt-1 text-[10px] text-slate-600">
-                  Exclusive of GST, freight and loading
+                <p className="mt-1 text-[10px] leading-tight text-slate-500">
+                  * Approx. / Indicative ex-mill rates (exclusive of GST, freight, loading) — confirm before order.
                 </p>
               </div>
 

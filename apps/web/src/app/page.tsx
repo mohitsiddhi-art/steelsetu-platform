@@ -5,6 +5,8 @@ import SiteFooter from '@/components/layout/SiteFooter';
 import MegaSearch from '@/components/marketing/MegaSearch';
 import TrustShieldBar from '@/components/marketing/TrustShieldBar';
 import PriceTicker from '@/components/marketing/PriceTicker';
+import FeaturedProducts from '@/components/marketing/FeaturedProducts';
+import TrendingProducts from '@/components/marketing/TrendingProducts';
 import SplitMarketplace from '@/components/marketing/SplitMarketplace';
 import CalculatorPreview from '@/components/marketing/CalculatorPreview';
 import MandiBulletin from '@/components/marketing/MandiBulletin';
@@ -99,6 +101,9 @@ export default async function HomePage() {
 
         <TrustShieldBar />
         <PriceTicker rates={rates} />
+        {/* Both strips reuse the already-fetched catalogue — no extra queries. */}
+        <FeaturedProducts products={products} />
+        <TrendingProducts products={allProducts} />
         <SplitMarketplace products={products} />
         <CalculatorPreview />
         <MandiBulletin />

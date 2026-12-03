@@ -61,17 +61,18 @@ export default function MarketingHeader() {
 
   return (
     <>
-      <header
-        className={`fixed inset-x-0 top-0 z-50 transition-all duration-300 bg-[#050811]/90 backdrop-blur-xl border-b border-white/10 shadow-xl ${
-          scrolled ? 'py-2.5' : 'py-5'
-        }`}
-      >
+      {/*
+        Constant box metrics in both scroll states, on purpose: the bar used to
+        change its padding as you scrolled, which shifted the whole page by 16px
+        mid-scroll. Only non-layout properties react to scrolling now (shadow,
+        and the logo's sheen), so nothing below the header ever jumps. The total
+        height stays 80px, exactly the `pt-20` the page content reserves.
+      */}
+      <header className="fixed inset-x-0 top-0 z-50 border-b border-white/10 bg-[#050811]/90 py-3 shadow-xl backdrop-blur-xl transition-colors duration-300">
         <div className="ss-container">
           <div
-            className={`flex items-center justify-between gap-4 transition-all duration-300 ${
-              scrolled
-                ? 'ss-glass ss-hairline rounded-2xl px-4 py-2.5 shadow-2xl'
-                : 'ss-glass ss-hairline rounded-2xl px-4 py-2 shadow-xl'
+            className={`ss-glass ss-hairline flex h-14 items-center justify-between gap-4 rounded-2xl px-4 transition-shadow duration-300 ${
+              scrolled ? 'shadow-2xl' : 'shadow-xl'
             }`}
           >
             <SteelsetuLogo tone="dark" animated={!scrolled} />
@@ -82,7 +83,7 @@ export default function MarketingHeader() {
                 <Link
                   key={link.href}
                   href={link.href}
-                  className="rounded-lg px-3 py-2 text-[0.82rem] font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-white"
+                  className="rounded-lg px-3 py-2 text-[0.82rem] font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/70"
                 >
                   {link.label}
                 </Link>
@@ -94,14 +95,14 @@ export default function MarketingHeader() {
 
               <Link
                 href="/user-login?intent=post"
-                className="ss-molten hidden shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-[0.8rem] font-semibold text-white md:inline-flex"
+                className="ss-molten hidden shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-[0.8rem] font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-orange/70 md:inline-flex"
               >
                 Post Your Requirement
               </Link>
 
               <Link
                 href="/user-login"
-                className="hidden shrink-0 whitespace-nowrap rounded-full border border-white/15 bg-white/5 px-4 py-2 text-[0.8rem] font-semibold text-white backdrop-blur-md transition-colors hover:bg-white/10 md:inline-flex"
+                className="hidden shrink-0 whitespace-nowrap rounded-full border border-white/15 bg-white/5 px-4 py-2 text-[0.8rem] font-semibold text-white backdrop-blur-md transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/70 md:inline-flex"
               >
                 Login / Sign Up
               </Link>
@@ -109,7 +110,7 @@ export default function MarketingHeader() {
               <button
                 type="button"
                 onClick={() => setMenuOpen(true)}
-                className="ss-tap inline-flex items-center justify-center rounded-full border border-white/15 bg-white/5 text-white lg:hidden"
+                className="ss-tap inline-flex items-center justify-center rounded-full border border-white/15 bg-white/5 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/70 lg:hidden"
                 aria-label="Open menu"
                 aria-expanded={menuOpen}
               >
@@ -148,38 +149,43 @@ export default function MarketingHeader() {
                   key={link.href}
                   href={link.href}
                   onClick={() => setMenuOpen(false)}
-                  className="rounded-lg px-3 py-3 text-base font-medium text-slate-200 transition-colors hover:bg-white/5 hover:text-white"
+                  className="rounded-lg px-3 py-3 text-base font-medium text-slate-200 transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/70"
                 >
                   {link.label}
                 </Link>
               ))}
             </nav>
 
+            {/*
+              Guest-first order: the primary action, then the channel that needs
+              no account at all (WhatsApp), then sign-in last — a first-time
+              buyer on a phone is far more likely to enquire than to register.
+            */}
             <div className="mt-6 flex flex-col gap-3">
               <LanguageToggle className="self-start" />
               <Link
                 href="/user-login?intent=post"
                 onClick={() => setMenuOpen(false)}
-                className="ss-molten rounded-full px-5 py-3 text-center text-sm font-semibold text-white"
+                className="ss-molten rounded-full px-5 py-3 text-center text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ss-orange/70"
               >
                 Post Your Requirement
-              </Link>
-              <Link
-                href="/user-login"
-                onClick={() => setMenuOpen(false)}
-                className="rounded-full border border-white/15 bg-white/5 px-5 py-3 text-center text-sm font-semibold text-white"
-              >
-                Login / Sign Up
               </Link>
               <a
                 href="https://wa.me/919883051500"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center justify-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-5 py-3 text-sm font-semibold text-emerald-300"
+                className="flex items-center justify-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-5 py-3 text-sm font-semibold text-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70"
               >
-                <Phone className="h-4 w-4" />
+                <Phone className="h-4 w-4" aria-hidden="true" />
                 +91 98830 51500
               </a>
+              <Link
+                href="/user-login"
+                onClick={() => setMenuOpen(false)}
+                className="rounded-full border border-white/15 bg-white/5 px-5 py-3 text-center text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/70"
+              >
+                Login / Sign Up
+              </Link>
             </div>
           </div>
         </div>
