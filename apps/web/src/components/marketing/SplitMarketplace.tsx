@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { ChevronRight, Package, Truck, Zap, ShieldAlert, Building, Calculator, MessageSquare, ExternalLink } from 'lucide-react';
 import { SteelProduct, SteelCategory } from '@/types/steel';
 import { formatInr, formatMm } from '@/lib/format';
+import { unitLabel } from '@/lib/productDisplay';
 import ComplaintModal from '@/components/trust/ComplaintModal';
 
 const CATEGORIES: { code: SteelCategory | null; label: string; count: string }[] = [
@@ -156,8 +157,8 @@ export default function SplitMarketplace({ products }: { products: SteelProduct[
                         <p className="text-[10px] text-slate-400">{product.brand} | {product.grade || 'Std Grade'}</p>
                       </div>
                       <div className="text-right">
-                        <p className="text-sm font-bold text-emerald-400">{formatInr(product.pricePerTonInr || 54000)}<span className="text-[10px] text-slate-500 font-normal">/{product.uom || 'MT'}</span></p>
-                        <p className="text-[10px] text-slate-500">MOQ: {product.minimumOrderTons || 1} {product.uom || 'MT'}</p>
+                        <p className="text-sm font-bold text-emerald-400">{formatInr(product.pricePerTonInr || 54000)}<span className="text-[10px] text-slate-500 font-normal">/{unitLabel(product)}</span></p>
+                        <p className="text-[10px] text-slate-500">MOQ: {product.minimumOrderTons || 1} {unitLabel(product)}</p>
                       </div>
                     </div>
                   </div>
@@ -173,7 +174,7 @@ export default function SplitMarketplace({ products }: { products: SteelProduct[
                     </div>
                     <div className="text-center">
                       <p className="text-[8px] uppercase text-slate-500">Ready Stock</p>
-                      <p className="text-[10px] text-emerald-400 font-mono">{product.inventoryTons} {product.uom || 'MT'}</p>
+                      <p className="text-[10px] text-emerald-400 font-mono">{product.inventoryTons} {unitLabel(product)}</p>
                     </div>
                   </div>
 

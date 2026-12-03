@@ -254,7 +254,9 @@ const MOCK_PRODUCTS: SteelProduct[] = [
     thicknessMm: 50,
     widthMm: 1000,
     lengthMm: 6000,
-    coating: 'AZ150',
+    // A PUR/PIR insulated panel has no AZ-150 steel surface to declare; the
+    // coating code was asserting one and the badge then repeated the claim.
+    coating: 'NONE',
     pricePerTonInr: 1150,
     minimumOrderTons: 5,
     inventoryTons: 110,
@@ -442,6 +444,10 @@ function toProduct(row: ProductRow): SteelProduct {
     description: row.description ?? undefined,
     imageUrl: row.image_url ?? undefined,
     uom: row.uom ?? undefined,
+    // Every row in the `products` table is quoted per tonne, whatever its
+    // dispatch unit (`uom`) happens to be — so the unit shown beside the rate,
+    // the stock and the MOQ comes from this, not from `uom`.
+    priceBasis: 'MT',
     specifications: specs,
     stockUpdatedAt: row.stock_updated_at ?? undefined,
     brandId: row.brand_id ?? undefined,

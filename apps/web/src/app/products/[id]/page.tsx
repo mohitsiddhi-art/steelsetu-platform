@@ -5,6 +5,7 @@ import Navbar from '@/components/layout/Navbar';
 import { getProductById, getProducts, CATEGORY_LABELS } from '@/services/catalogService';
 import { SteelProduct } from '@/types/steel';
 import { formatInr, formatMm, formatSpecValue, formatTons, humanizeSpecKey } from '@/lib/format';
+import { dispatchUnit, unitLabel } from '@/lib/productDisplay';
 import RfqModal from '@/components/catalog/ProductDetailRfq';
 import ProductTile from '@/components/catalog/ProductTile';
 import WhatsAppButton from '@/components/catalog/WhatsAppButton';
@@ -46,6 +47,10 @@ export default async function ProductDetailPage({ params }: ProductDetailProps) 
     .slice(0, 3);
 
   const specs = Object.entries(product.specifications ?? {});
+
+  // The dispatch unit (`PCS`) is shown as its own spec cell — the rate, stock and
+  // MOQ beside it are quoted in tonnes, so `unitLabel` drives those.
+  const dispatch = dispatchUnit(product);
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100">
@@ -103,7 +108,7 @@ export default async function ProductDetailPage({ params }: ProductDetailProps) 
                 <Ruler className="h-4 w-4 text-blue-400" />
                 Dimensions
               </h2>
-              <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-slate-800 bg-slate-800 sm:grid-cols-4">
+              <div className={`grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-slate-800 bg-slate-800 ${dispatch ? 'sm:grid-cols-5' : 'sm:grid-cols-4'}`}>
                 <SpecCell label="Thickness" value={formatMm(product.thicknessMm)} />
                 <SpecCell label="Width" value={formatMm(product.widthMm)} />
                 <SpecCell
@@ -111,6 +116,7 @@ export default async function ProductDetailPage({ params }: ProductDetailProps) 
                   value={product.lengthMm !== undefined ? formatMm(product.lengthMm) : 'Coil'}
                 />
                 <SpecCell label="Coating" value={product.coating} accent />
+                {dispatch && <SpecCell label="Unit" value={dispatch} />}
               </div>
             </section>
 
@@ -169,7 +175,7 @@ export default async function ProductDetailPage({ params }: ProductDetailProps) 
                   <span className="font-mono text-3xl font-bold text-white">
                     {formatInr(product.pricePerTonInr)}
                   </span>
-                  <span className="text-xs text-slate-500">/{product.uom || 'MT'}</span>
+                  <span className="text-xs text-slate-500">/{unitLabel(product)}</span>
                 </div>
                 <p className="mt-1 text-[10px] leading-tight text-slate-500">
                   * Approx. / Indicative ex-mill rates (exclusive of GST, freight, loading) — confirm before order.
@@ -183,13 +189,13 @@ export default async function ProductDetailPage({ params }: ProductDetailProps) 
                     Available stock
                   </span>
                   <span className="font-mono font-semibold text-emerald-400">
-                    {product.inventoryTons} {product.uom === 'MT' ? 'MT' : (product.uom || 'Pcs')}
+                    {product.inventoryTons} {unitLabel(product)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-slate-400">Minimum order</span>
                   <span className="font-mono font-semibold text-slate-200">
-                    {product.minimumOrderTons} {product.uom || 'MT'}
+                    {product.minimumOrderTons} {unitLabel(product)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-xs">
@@ -260,7 +266,7 @@ function RelatedCard({ product }: { product: SteelProduct }) {
       <div className="mt-1 font-mono text-[10px] text-slate-500">{product.sku}</div>
       <div className="mt-2 font-mono text-sm font-bold text-white">
         {formatInr(product.pricePerTonInr)}
-        <span className="ml-1 text-[10px] font-normal text-slate-500">/ MT</span>
+        <span className="ml-1 text-[10px] font-normal text-slate-500">/ {unitLabel(product)}</span>
       </div>
     </Link>
   );

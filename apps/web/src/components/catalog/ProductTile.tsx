@@ -8,8 +8,9 @@ import { productImageSrc, tileThemeFor, type TileGlyph } from '@/lib/storefront'
 /**
  * The visual for a product.
  *
- * The catalogue carries no photography — `products.image_url` is NULL for every
- * seeded row — so this renders a **generated** tile instead of an empty box: a
+ * The catalogue carries no photography for every SKU — `products.image_url` was
+ * NULL for every seeded row at build time and **4 of 21** rows now carry a real
+ * WebP photo — so this renders a **generated** tile instead of an empty box: a
  * deterministic palette, profile pattern and glyph, keyed off the SKU (see
  * `lib/storefront.ts`). Same SKU ⇒ same tile, on every render and on every page.
  *

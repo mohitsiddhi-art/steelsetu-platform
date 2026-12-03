@@ -37,6 +37,14 @@ export interface SteelProduct {
   description?: string;
   imageUrl?: string;
   uom?: string;
+  /**
+   * What the price and tonnage fields are quoted in. Rows read from the
+   * `products` table set `'MT'` (every one of them prices per tonne); the
+   * fixture accessories leave it unset and are priced per dispatch unit.
+   * Display code must use `unitLabel()` from `lib/productDisplay` rather than
+   * printing `uom` beside a rate.
+   */
+  priceBasis?: 'MT' | 'unit';
   specifications?: ProductSpecifications;
   stockUpdatedAt?: string;
 

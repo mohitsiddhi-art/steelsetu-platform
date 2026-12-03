@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { SteelProduct } from '@/types/steel';
 import { formatInr, formatMm, formatTons } from '@/lib/format';
+import { dispatchUnit, unitLabel } from '@/lib/productDisplay';
 import ProductTile from '@/components/catalog/ProductTile';
 import Reveal from './Reveal';
 import TiltCard from './TiltCard';
@@ -142,7 +143,7 @@ export default function FeaturedProducts({
                       <Spec
                         icon={<Package className="h-3.5 w-3.5" aria-hidden="true" />}
                         label="Unit"
-                        value={product.uom ?? 'Per Ton'}
+                        value={dispatchUnit(product) ?? 'Per Ton'}
                       />
                       <Spec
                         icon={<Package className="h-3.5 w-3.5" aria-hidden="true" />}
@@ -152,7 +153,7 @@ export default function FeaturedProducts({
                       <Spec
                         icon={<Package className="h-3.5 w-3.5" aria-hidden="true" />}
                         label="Min. Order"
-                        value={`${formatTons(product.minimumOrderTons)} MT`}
+                        value={`${formatTons(product.minimumOrderTons)} ${unitLabel(product)}`}
                       />
                       {product.city && (
                         <Spec
@@ -184,7 +185,7 @@ export default function FeaturedProducts({
                           ? formatInr(priceMin)
                           : `${formatInr(priceMin)} – ${formatInr(priceMax)}`}
                         <span className="ml-1 text-[0.7rem] font-medium text-slate-500">
-                          / MT
+                          / {unitLabel(product)}
                         </span>
                       </p>
 

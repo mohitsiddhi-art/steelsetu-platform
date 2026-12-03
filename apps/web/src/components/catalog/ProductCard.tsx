@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { SteelProduct } from '@/types/steel';
 import { formatInr, formatMm, formatTons } from '@/lib/format';
+import { dispatchUnit, productBadge, unitLabel } from '@/lib/productDisplay';
 import { getApproxWeightPerPiece } from '@/lib/costEstimator';
 import RfqModal from '@/components/common/RfqModal';
 import ProductTile from '@/components/catalog/ProductTile';
@@ -62,23 +63,14 @@ export default function ProductCard({ product, categoryLabel }: ProductCardProps
 
   const weightInfo = getApproxWeightPerPiece(product);
 
-  // Determine badge styling based on category or product name
-  const nameLower = product.name.toLowerCase();
-  let badgeText = 'ISI Certified Mill Stock';
-  let badgeColor = 'bg-blue-950/80 border-blue-800/80 text-blue-300';
-  if (nameLower.includes('tmt') || nameLower.includes('fe 500')) {
-    badgeText = 'Fe 500D / 550D Ribbed Rebar';
-    badgeColor = 'bg-amber-950/80 border-amber-800/80 text-amber-300';
-  } else if (nameLower.includes('ppgl') || nameLower.includes('roofing') || nameLower.includes('sheet')) {
-    badgeText = 'AZ-150 Color Coated Profile';
-    badgeColor = 'bg-purple-950/80 border-purple-800/80 text-purple-300';
-  } else if (nameLower.includes('galvalume') || nameLower.includes('coil')) {
-    badgeText = '150 GSM Spangled Coil';
-    badgeColor = 'bg-emerald-950/80 border-emerald-800/80 text-emerald-300';
-  } else if (nameLower.includes('angle') || nameLower.includes('channel') || nameLower.includes('beam')) {
-    badgeText = 'IS 2062 Structural Grade';
-    badgeColor = 'bg-slate-800 border-slate-700 text-slate-200';
-  }
+  // Badge wording comes from the row's own fields — coating, surface finish,
+  // grade, category — never from substrings of the product name, which used to
+  // advertise every galvanised sheet as an "AZ-150 Color Coated Profile".
+  const { text: badgeText, tone: badgeColor } = productBadge(product);
+
+  // `PCS` is how the material is counted out, not what the rate is quoted in —
+  // the rate, stock and MOQ units come from `unitLabel`.
+  const dispatch = dispatchUnit(product);
 
   return (
     <>
@@ -121,7 +113,7 @@ export default function ProductCard({ product, categoryLabel }: ProductCardProps
         </div>
 
         {/* Dimensional spec — the fields the catalogue actually carries. */}
-        <dl className="mt-2 grid grid-cols-3 gap-x-3 gap-y-1.5 rounded-lg border border-slate-800/70 bg-slate-950/50 px-2.5 py-2 text-[10px]">
+        <dl className={`mt-2 grid ${dispatch ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'} gap-x-3 gap-y-1.5 rounded-lg border border-slate-800/70 bg-slate-950/50 px-2.5 py-2 text-[10px]`}>
           <div className="min-w-0">
             <dt className="font-mono uppercase tracking-wider text-slate-500">Thickness</dt>
             <dd className="mt-0.5 truncate font-mono text-slate-200">{formatMm(product.thicknessMm)}</dd>
@@ -134,6 +126,12 @@ export default function ProductCard({ product, categoryLabel }: ProductCardProps
             <dt className="font-mono uppercase tracking-wider text-slate-500">Coating</dt>
             <dd className="mt-0.5 truncate font-mono text-slate-200">{product.coating}</dd>
           </div>
+          {dispatch && (
+            <div className="min-w-0">
+              <dt className="font-mono uppercase tracking-wider text-slate-500">Unit</dt>
+              <dd className="mt-0.5 truncate font-mono text-slate-200">{dispatch}</dd>
+            </div>
+          )}
         </dl>
 
         {product.grade && (
@@ -154,15 +152,15 @@ export default function ProductCard({ product, categoryLabel }: ProductCardProps
               <span className="text-xl font-extrabold font-mono text-white">
                 {formatInr(product.pricePerTonInr)}
               </span>
-              <span className="text-[11px] text-slate-400 font-mono">/{product.uom || 'MT'}</span>
+              <span className="text-[11px] text-slate-400 font-mono">/{unitLabel(product)}</span>
             </div>
             <div className={`mt-1 flex items-center gap-1.5 text-[11px] font-medium ${stockTone}`}>
               <Package className="h-3.5 w-3.5" />
               {product.inventoryTons > 0
-                ? `${product.inventoryTons} ${product.uom === 'MT' ? 'MT' : (product.uom || 'Pcs')} in Burrabazar Stock`
+                ? `${product.inventoryTons} ${unitLabel(product)} in Burrabazar Stock`
                 : 'Allocation Required'}
               {product.minimumOrderTons > 0 && (
-                <span className="text-slate-500 font-mono">· min {product.minimumOrderTons} {product.uom || 'MT'}</span>
+                <span className="text-slate-500 font-mono">· min {product.minimumOrderTons} {unitLabel(product)}</span>
               )}
             </div>
           </div>
