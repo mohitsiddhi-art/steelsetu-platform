@@ -23,6 +23,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     '/calculators',
     '/tools',
     '/tools/bill-generator',
+    '/search',
     '/compare',
     '/rfq',
     '/blog',

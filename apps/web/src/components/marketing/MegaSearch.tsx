@@ -52,15 +52,19 @@ export default function MegaSearch() {
         <div className="relative w-full shadow-2xl shadow-blue-500/10 mt-6">
           <div className="absolute -inset-1 bg-gradient-to-r from-blue-600 via-ss-orange to-blue-600 rounded-3xl blur opacity-30"></div>
           {/*
-            A plain GET form, on purpose. Submitting navigates to
-            `/products?q=…` even with JavaScript disabled or still loading, and
-            with JS the Next.js router upgrades it to a client-side transition.
+            A plain GET form, on purpose. Submitting navigates to the
+            universal `/search?q=…` even with JavaScript disabled or still
+            loading, and with JS the Next.js router upgrades it to a
+            client-side transition. `/search` covers products, accessories,
+            tools, suppliers, brands and community hubs; `/products?q=…` stays
+            the catalogue-scoped search and is still offered from the
+            accessory pills below and from every result list.
             Before this the input had no `name`, no form and no handler, so the
             box and the "Find Steel" button did nothing at all.
           */}
-          <form action="/products" method="get" role="search" className="relative">
+          <form action="/search" method="get" role="search" className="relative">
             <label htmlFor="ss-mega-search" className="ss-sr-only">
-              Search the steel catalogue
+              Search the steel catalogue, tools, suppliers and brands
             </label>
             <input
               id="ss-mega-search"
