@@ -5,7 +5,7 @@ import Reveal from '@/components/marketing/Reveal';
 import { Scale, FileCheck, AlertTriangle, Building2 } from 'lucide-react';
 
 export const metadata: Metadata = {
-  title: 'Terms of Service — Steelsetu B2B Steel Procurement',
+  title: 'Terms of Service — B2B Steel Procurement',
   description: 'B2B steel procurement guidelines, advance payment protocols, non-cancellable mill orders post-dispatch, and legal jurisdiction limited strictly to Kolkata Courts.',
   alternates: { canonical: '/terms' },
 };

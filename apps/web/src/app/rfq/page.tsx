@@ -6,7 +6,7 @@ import PortalRfqForm from '@/components/portal/PortalRfqForm';
 import { getProducts } from '@/services/catalogService';
 
 export const metadata: Metadata = {
-  title: 'Post Your Steel Requirement (RFQ) | Steelsetu Burrabazar',
+  title: 'Post Your Steel Requirement (RFQ) — Burrabazar',
   description: 'Submit your steel procurement requirement and get verified quotes from Singhi Enterprises Trade Desk and network of mills across Burrabazar, Durgapur, and Raipur.',
   alternates: { canonical: '/rfq' },
 };

@@ -9,7 +9,7 @@ import { Building2, Store, ShieldCheck } from 'lucide-react';
 import SuppliersDirectoryClient from '@/components/crm/SuppliersDirectoryClient';
 
 export const metadata: Metadata = {
-  title: 'Verified Burrabazar Stockists, Wholesalers & Dealers Directory — Steelsetu',
+  title: 'Verified Burrabazar Stockists, Wholesalers & Dealers Directory',
   description: 'Strictly trade intermediaries directory: Stockists, wholesale traders, authorized dealers, and Burrabazar mandi brokers with Public Dispute & Resolution Ledger badges.',
   alternates: { canonical: '/suppliers' },
 };

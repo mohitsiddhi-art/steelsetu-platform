@@ -4,7 +4,7 @@ import SiteFooter from '@/components/layout/SiteFooter';
 import Link from 'next/link';
 
 export const metadata: Metadata = {
-  title: 'Why Kolkata Factory Roofs Leak: Mount SDS vs Local Screws | Steelsetu',
+  title: 'Why Kolkata Factory Roofs Leak: Mount SDS vs Local Screws',
   description: 'Fabricators saving ₹500 on local screws risk ₹75,000 in roof damage. Learn why Mount SDS screws with EPDM washers are necessary for industrial roofing in Kolkata.',
   authors: [{ name: 'Singhi Enterprises', url: 'https://steelsetu.com' }],
   openGraph: {

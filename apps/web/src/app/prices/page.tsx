@@ -9,7 +9,7 @@ import { TrendingUp, ArrowUpRight, ArrowDownRight, ShieldCheck, Lock, Activity }
 import Link from 'next/link';
 
 export const metadata: Metadata = {
-  title: 'Live Steel Market Rates & Burrabazar Mandi Monitor — Steelsetu',
+  title: 'Live Steel Market Rates & Burrabazar Mandi Monitor',
   description: 'Real-time spot rates, 7-day price trends, day high/low bands, and Burrabazar market sentiment for TMT rebars, coils, and structural sections.',
   alternates: { canonical: '/prices' },
 };

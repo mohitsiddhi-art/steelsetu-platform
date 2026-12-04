@@ -20,7 +20,7 @@ import { FileText, Lock, MessageCircle, ShieldCheck } from 'lucide-react';
 export const instant = false;
 
 export const metadata: Metadata = {
-  title: 'Your Quotation | Steelsetu',
+  title: 'Your Quotation',
   description: 'Private quotation issued by the Steelsetu trade desk.',
   robots: { index: false, follow: false },
 };

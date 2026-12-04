@@ -17,7 +17,7 @@ import { formatInr, formatTons } from '@/lib/format';
 import { Boxes, IndianRupee, Layers, Package } from 'lucide-react';
 
 export const metadata: Metadata = {
-  title: 'Product Catalogue | Steelsetu',
+  title: 'Product Catalogue',
   description:
     'Browse live B2B inventory of GI and PPGL roofing sheets, galvalume and colour-coated coils, HR/CR coils, TMT bars and structural sections from verified Burrabazar mills.',
 };

@@ -6,7 +6,7 @@ import TrustScoreboard from '@/components/trust/TrustScoreboard';
 import QualityClaimDesk from '@/components/trust/QualityClaimDesk';
 
 export const metadata: Metadata = {
-  title: 'Steel Quality & Trust | Steelsetu',
+  title: 'Steel Quality & Trust',
   description: 'Your trusted source for verified steel products and quality assurance. Submit complaints and quality concerns through our official channels.',
   alternates: { canonical: '/trust' },
 };

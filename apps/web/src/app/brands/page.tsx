@@ -6,7 +6,7 @@ import SiteFooter from '@/components/layout/SiteFooter';
 import { getBrands } from '@/services/platformService';
 
 export const metadata: Metadata = {
-  title: 'Verified Steel Brands & Mill Directory — Steelsetu',
+  title: 'Verified Steel Brands & Mill Directory',
   description: 'A curated directory of verified steel mill brands and manufacturers across India. Filter by origin, product lines, and certifications to find trusted suppliers for your procurement needs.',
   alternates: { canonical: '/brands' },
 };

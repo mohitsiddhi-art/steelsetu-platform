@@ -21,7 +21,7 @@ import { AUTH_COPY, DASHBOARD_COPY } from '@/lib/portalCopy';
 export const instant = false;
 
 export const metadata: Metadata = {
-  title: 'Sign In or Create Your Account | Steelsetu',
+  title: 'Sign In or Create Your Account',
   description:
     'Sign in to track steel inquiries, save products, get verified mill quotes and manage your procurement — in English or हिन्दी.',
   alternates: { canonical: '/user-login' },

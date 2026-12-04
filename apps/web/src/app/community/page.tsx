@@ -6,7 +6,7 @@ import { Flame } from 'lucide-react';
 import CommunityFeed from '@/components/community/CommunityFeed';
 
 export const metadata: Metadata = {
-  title: 'Steel Trade Community Hub & Exchange — Steelsetu Burrabazar',
+  title: 'Steel Trade Community Hub & Exchange — Burrabazar',
   description: 'Interactive trade exchange for contractors, fabricators, procurement heads, and commission agents in Eastern India steel markets.',
   alternates: { canonical: '/community' },
 };

@@ -19,7 +19,7 @@ import Reveal from '@/components/marketing/Reveal';
 import { CALCULATOR_TOOLS, TOOL_PATHS } from '@/lib/tools';
 
 export const metadata: Metadata = {
-  title: 'Steel Tools Hub — Calculators, Bill Generator & Weight Converter | Steelsetu',
+  title: 'Steel Tools Hub — Calculators, Bill Generator & Weight Converter',
   description:
     'Every Steelsetu steel tool in one place: IS 1786 weight calculator, GST proforma, landed cost, gauge converter, udhaar interest, roofing estimator, profit margin, break-even, truck dispatch, inventory reorder point and the GST bill generator.',
   alternates: { canonical: '/tools' },

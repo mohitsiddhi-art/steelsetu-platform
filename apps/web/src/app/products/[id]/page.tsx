@@ -25,10 +25,10 @@ export const instant = false;
 export async function generateMetadata({ params }: ProductDetailProps): Promise<Metadata> {
   const { id } = await params;
   const product = await getProductById(id);
-  if (!product) return { title: 'Product Not Found | Steelsetu' };
+  if (!product) return { title: 'Product Not Found' };
 
   return {
-    title: `${product.name} | Steelsetu`,
+    title: product.name,
     description:
       product.description ??
       `${product.name} — ${product.brand ?? ''} ${product.grade ?? ''}`.trim(),

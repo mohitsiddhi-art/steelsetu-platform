@@ -26,10 +26,14 @@ import {
 } from '@/lib/searchIndex';
 
 export const metadata: Metadata = {
-  title: 'Search — products, tools, suppliers, brands & community | Steelsetu',
+  title: 'Search — products, tools, suppliers, brands & community',
   description:
     'One search across the Steelsetu catalogue, roofing accessories, the calculator suite, the supplier and brand directory, and the community hubs.',
   alternates: { canonical: '/search' },
+  // A search-results URL is a thin, infinitely-permutable duplicate of the
+  // catalogue, so it is deliberately kept out of the index (and out of the
+  // sitemap) while still being crawlable and followable.
+  robots: { index: false, follow: true },
 };
 
 /**

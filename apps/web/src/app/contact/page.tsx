@@ -4,7 +4,7 @@ import MarketingHeader from '@/components/layout/MarketingHeader';
 import SiteFooter from '@/components/layout/SiteFooter';
 
 export const metadata = {
-  title: 'Contact Steelsetu Trade Desk | Singhi Enterprises Burrabazar',
+  title: 'Contact the Trade Desk — Singhi Enterprises, Burrabazar',
   description: 'Get in touch with Singhi Enterprises, Burrabazar prime steel stockist and mill channel partner.',
 };
 

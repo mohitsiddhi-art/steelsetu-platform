@@ -21,6 +21,9 @@ import ShortlistDrawer from '@/components/marketplace/ShortlistDrawer';
 export const instant = false;
 
 export const metadata: Metadata = {
+  // NOTE: the root layout's `title.template` does NOT apply to this file — it
+  // shares the root segment — so the homepage title is intentionally written
+  // out in full and renders exactly as below (verified in the served HTML).
   title: 'Steelsetu | Pan-India B2B Industrial Steel Trading & Supply Platform',
   description:
     'Build the Right Connection. Source the Right Steel. Post one requirement and get verified quotes for TMT bars, MS pipes, GI/PPGL roofing sheets, plates and coils from Indian mills across 25+ cities.',

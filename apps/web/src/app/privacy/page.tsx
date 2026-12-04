@@ -5,7 +5,7 @@ import Reveal from '@/components/marketing/Reveal';
 import { Shield, Lock, FileText, CheckCircle2 } from 'lucide-react';
 
 export const metadata: Metadata = {
-  title: 'Privacy Policy — Steelsetu B2B Steel Procurement & CRM',
+  title: 'Privacy Policy — B2B Steel Procurement & CRM',
   description: 'Comprehensive privacy policy detailing data protection for GSTIN, RFQ pricing, company contact details, and compliance with the Indian IT Act.',
   alternates: { canonical: '/privacy' },
 };

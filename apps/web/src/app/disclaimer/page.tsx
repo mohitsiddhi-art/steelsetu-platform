@@ -5,7 +5,7 @@ import Reveal from '@/components/marketing/Reveal';
 import { Scale, ShieldAlert, CheckCircle2, FileSpreadsheet } from 'lucide-react';
 
 export const metadata: Metadata = {
-  title: 'Trade & Tolerance Disclaimer — Steelsetu B2B Procurement',
+  title: 'Trade & Tolerance Disclaimer — B2B Procurement',
   description: 'Legal protection against mill-level variations, coating tolerances, thickness rolling variances, and official MTC weighbridge weight bindings.',
   alternates: { canonical: '/disclaimer' },
 };

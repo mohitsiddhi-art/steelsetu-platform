@@ -4,7 +4,7 @@ import SiteFooter from '@/components/layout/SiteFooter';
 import OpenComplaintButton from '@/components/trust/OpenComplaintButton';
 
 export const metadata: Metadata = {
-  title: 'Grievance Redressal | Steelsetu',
+  title: 'Grievance Redressal',
   description: 'Submit formal grievances, quality complaints, or disputes regarding your steel procurement. We ensure rapid redressal via our verified Trade Desk.',
   alternates: { canonical: '/grievance' },
 };
