@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { ArrowRight, Calculator, IndianRupee, Ruler, Scale } from 'lucide-react';
 import Reveal from './Reveal';
+import { TOOL_PATHS } from '@/lib/tools';
 
 /**
  * Section 6 — "Interactive Steel Calculators Suite Preview".
@@ -8,10 +9,15 @@ import Reveal from './Reveal';
  * Three teaser cards that deep-link into each calculator on `/calculators`.
  * The cards show a live worked example so the value of the tool is legible
  * before the click.
+ *
+ * The anchors are taken from `lib/tools` (`TOOL_PATHS`) rather than typed by
+ * hand: the suite selects its tab from the hash, so a hand-typed anchor that
+ * names no real tool is a silent no-op. Every figure below is the tool's own
+ * default state, so the example cannot drift from what the tool actually shows.
  */
 const TOOLS = [
   {
-    href: '/calculators#weight',
+    href: TOOL_PATHS.weight,
     Icon: Scale,
     title: 'Steel Weight Calculator',
     blurb:
@@ -20,22 +26,22 @@ const TOOLS = [
     result: '10.66 kg',
   },
   {
-    href: '/calculators#converter',
+    href: TOOL_PATHS.unitConverter,
     Icon: Ruler,
-    title: 'Unit Converter',
+    title: 'Gauge & Thickness Converter',
     blurb:
-      'Bidirectional conversion across millimetres, inches, tons, kilograms, square feet and metres.',
-    example: '1 ton',
-    result: '1000 kg',
+      'Birmingham Wire Gauge to millimetres and kg/m², with the roofing application each gauge suits.',
+    example: '24G sheet',
+    result: '0.63 mm · 4.95 kg/m²',
   },
   {
-    href: '/calculators#estimator',
+    href: TOOL_PATHS.landedCost,
     Icon: IndianRupee,
-    title: 'Cost & Thumb-Rule Estimator',
+    title: 'Landed Cost Estimator',
     blurb:
-      'Built-up area and the 3.5–4.5 kg/sq.ft residential rule, priced by city and grade.',
-    example: '2,000 sq.ft',
-    result: '8.0 MT · ₹4.7L',
+      'Ex-mill rate plus freight and loading, worked out to the delivered cost per MT.',
+    example: '₹54,000 + ₹2,550',
+    result: '₹56,550 / MT',
   },
 ];
 
