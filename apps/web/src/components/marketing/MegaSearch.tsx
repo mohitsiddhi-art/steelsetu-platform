@@ -51,17 +51,33 @@ export default function MegaSearch() {
         {/* Search Input Box (Placed with generous margin-top) */}
         <div className="relative w-full shadow-2xl shadow-blue-500/10 mt-6">
           <div className="absolute -inset-1 bg-gradient-to-r from-blue-600 via-ss-orange to-blue-600 rounded-3xl blur opacity-30"></div>
-          <div className="relative">
+          {/*
+            A plain GET form, on purpose. Submitting navigates to
+            `/products?q=…` even with JavaScript disabled or still loading, and
+            with JS the Next.js router upgrades it to a client-side transition.
+            Before this the input had no `name`, no form and no handler, so the
+            box and the "Find Steel" button did nothing at all.
+          */}
+          <form action="/products" method="get" role="search" className="relative">
+            <label htmlFor="ss-mega-search" className="ss-sr-only">
+              Search the steel catalogue
+            </label>
             <input
-              type="text"
+              id="ss-mega-search"
+              type="search"
+              name="q"
+              autoComplete="off"
               placeholder="Search TMT Bars, H-Beams, PPGL Coils, Galvanized Sheets, SDS Screws..."
               className="w-full bg-slate-900/95 border border-white/20 rounded-2xl py-4 pl-12 pr-28 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-ss-orange backdrop-blur-xl"
             />
-            <Search className="absolute left-4 top-4 text-slate-400" size={20} />
-            <button className="absolute right-2 top-2 bottom-2 px-5 bg-gradient-to-r from-ss-orange to-orange-600 hover:from-orange-500 hover:to-orange-600 text-white font-bold text-xs rounded-xl shadow-lg shadow-ss-orange/20 transition-all flex items-center gap-1.5">
+            <Search className="absolute left-4 top-4 text-slate-400" size={20} aria-hidden="true" />
+            <button
+              type="submit"
+              className="absolute right-2 top-2 bottom-2 px-5 bg-gradient-to-r from-ss-orange to-orange-600 hover:from-orange-500 hover:to-orange-600 text-white font-bold text-xs rounded-xl shadow-lg shadow-ss-orange/20 transition-all flex items-center gap-1.5"
+            >
               <span>Find Steel</span>
             </button>
-          </div>
+          </form>
         </div>
 
         {/* Functional 2nd Row Pills & Quick Actions */}
