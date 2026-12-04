@@ -27,6 +27,30 @@ export interface SteelBrand {
   brandColor: string;
   isFeatured: boolean;
   sortOrder: number;
+  /** Master-directory tier: National Primary | Regional & Secondary | Pipes &
+   *  Structural | Fasteners & Hardware | Local Mill Category. */
+  categoryGroup?: string;
+  /** Structured reference block from the master brand directory. Reference
+   *  only — it carries no dealership, authorisation or partnership claim. */
+  research?: BrandResearch;
+}
+
+/**
+ * The `research` jsonb block on a brand row.
+ *
+ * Every field is optional and comes from the master brand directory document.
+ * Nothing here is a marketing claim: `specs` lists the standards/grades the
+ * directory cites for the brand, and `source` names where the row came from.
+ */
+export interface BrandResearch {
+  tier?: string;
+  parent_company?: string;
+  brand_type?: string;
+  segments?: string[];
+  specs?: string[];
+  seed_status?: string;
+  source?: string;
+  note?: string;
 }
 
 /** A mill, stockist or trader behind the catalogue. */

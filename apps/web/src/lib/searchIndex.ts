@@ -171,8 +171,8 @@ export function buildSearchIndex(input: SearchIndexInput): SearchEntry[] {
       id: `brand:${b.id}`,
       type: 'brand',
       title: b.name,
-      subtitle: join(b.origin, b.tagline, b.headquarters),
-      href: '/brands',
+      subtitle: join(b.origin, b.categoryGroup, b.tagline, b.headquarters),
+      href: `/brands/${b.slug}`,
       keywords: join(
         b.shortName,
         b.description,

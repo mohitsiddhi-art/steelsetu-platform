@@ -25,6 +25,16 @@ import {
  */
 
 type BrandRow = Database['public']['Tables']['brands']['Row'];
+/**
+ * `brands` also carries the two additive master-directory columns from
+ * migration 026 (`category_group`, `research`). The generated `Database` types
+ * predate that migration, so they are declared here rather than by regenerating
+ * the whole schema file for two nullable columns.
+ */
+type BrandRowExt = BrandRow & {
+  category_group?: string | null;
+  research?: unknown;
+};
 type SupplierRow = Database['public']['Tables']['suppliers']['Row'];
 type RateRow = Database['public']['Tables']['market_rates']['Row'];
 type BlogRow = Database['public']['Tables']['blog_posts']['Row'];
@@ -42,7 +52,7 @@ const str = (v: string | null | undefined): string | undefined =>
 const list = (v: string[] | null | undefined): string[] => (Array.isArray(v) ? v : []);
 
 /** Map a `brands` row onto the app's `SteelBrand` shape. */
-function toBrand(row: BrandRow): SteelBrand {
+function toBrand(row: BrandRowExt): SteelBrand {
   return {
     id: row.id,
     slug: row.slug,
@@ -61,6 +71,13 @@ function toBrand(row: BrandRow): SteelBrand {
     brandColor: row.brand_color || '#2563EB',
     isFeatured: row.is_featured,
     sortOrder: row.sort_order,
+    categoryGroup: str(row.category_group),
+    // Only accept a plain object; anything else (null, array, scalar) is dropped
+    // rather than rendered, so a malformed row can never break the page.
+    research:
+      row.research && typeof row.research === 'object' && !Array.isArray(row.research)
+        ? (row.research as SteelBrand['research'])
+        : undefined,
   };
 }
 

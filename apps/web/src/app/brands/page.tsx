@@ -36,7 +36,11 @@ async function BrandGrid() {
               style={{ background: brand.brandColor }}
               aria-hidden="true"
             />
-            <h3 className="text-xl font-bold text-white">{brand.name}</h3>
+            <h3 className="text-xl font-bold text-white">
+              <Link href={`/brands/${brand.slug}`} className="hover:text-ss-orange transition-colors">
+                {brand.name}
+              </Link>
+            </h3>
             {brand.origin === 'regional' && (
               <span className="text-[0.65rem] font-medium uppercase tracking-wider text-slate-500">Regional</span>
             )}
@@ -61,23 +65,36 @@ async function BrandGrid() {
             <div>
               <strong>Founded:</strong> {brand.foundedYear?.toString() ?? 'N/A'}
             </div>
+            {brand.categoryGroup && (
+              <div className="col-span-2">
+                <strong>Tier:</strong> {brand.categoryGroup}
+              </div>
+            )}
           </div>
 
-          <Link
-            href={`/products?brand=${encodeURIComponent(brand.name)}`}
-            className="mt-3 inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-[0.7rem] font-medium text-slate-300 transition-colors hover:text-white"
-          >
-            View {brand.shortName ?? brand.name} Products
-            <svg
-              className="h-3.5 w-3.5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <Link
+              href={`/brands/${brand.slug}`}
+              className="inline-flex items-center gap-1 rounded-full border border-ss-orange/40 bg-ss-orange/10 px-3 py-1.5 text-[0.7rem] font-semibold text-ss-orange transition-colors hover:bg-ss-orange/20"
             >
-              <path d="M5 12h14M12 5l7 7-7 7" />
-            </svg>
-          </Link>
+              Brand analysis
+              <svg
+                className="h-3.5 w-3.5"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+              >
+                <path d="M5 12h14M12 5l7 7-7 7" />
+              </svg>
+            </Link>
+            <Link
+              href={`/products?brand=${encodeURIComponent(brand.name)}`}
+              className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-[0.7rem] font-medium text-slate-300 transition-colors hover:text-white"
+            >
+              Catalogue items
+            </Link>
+          </div>
         </div>
       ))}
     </div>
@@ -95,7 +112,10 @@ export default function BrandsPage() {
             Verified Steel Brands
           </h1>
           <p className="text-slate-300 text-base leading-relaxed mb-8">
-            Below is a directory of accredited steel mill brands and manufacturers. Each entry has been verified for quality standards, certifications, and regional availability.
+            A reference directory of steel mill brands and manufacturers, grouped by tier.
+            Each entry lists the product segments and the IS/API standards the mill publishes.
+            Steelsetu is an independent marketplace and is not an authorised dealer,
+            distributor or channel partner of any brand listed here.
           </p>
 
           <Suspense fallback={<div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-8 text-center text-slate-400">Loading brands...</div>}>
