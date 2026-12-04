@@ -6,6 +6,7 @@ import CatalogFilters from '@/components/catalog/CatalogFilters';
 import {
   getBrands,
   getCategories,
+  getCatalogFacets,
   getProducts,
   getCatalogStats,
 } from '@/services/catalogService';
@@ -46,6 +47,10 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
   const brandParam = firstValue(params.brand);
   const searchParam = firstValue(params.q);
   const sortParam = firstValue(params.sort);
+  const gradeParam = firstValue(params.grade);
+  const thicknessParam = firstValue(params.thickness);
+  const gsmParam = firstValue(params.gsm);
+  const cityParam = firstValue(params.city);
 
   // Only apply a category if it is one we actually know about.
   const categories = await getCategories();
@@ -58,12 +63,26 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
   const brands = await getBrands();
   const brand = brandParam && brands.includes(brandParam) ? brandParam : undefined;
 
+  // The facet option lists double as the allow-list: a value that is not in the
+  // catalogue is ignored rather than silently returning the whole grid.
+  const facets = await getCatalogFacets();
+  const grade =
+    gradeParam && facets.grades.some((o) => o.value === gradeParam) ? gradeParam : undefined;
+  const thickness =
+    thicknessParam && facets.thicknesses.some((o) => o.value === thicknessParam)
+      ? Number(thicknessParam)
+      : undefined;
+  const gsm =
+    gsmParam && facets.gsm.some((o) => o.value === gsmParam) ? Number(gsmParam) : undefined;
+  const city =
+    cityParam && facets.cities.some((o) => o.value === cityParam) ? cityParam : undefined;
+
   const sort = VALID_SORTS.includes(sortParam as CatalogSort)
     ? (sortParam as CatalogSort)
     : 'name_asc';
 
   const [products, stats, allProducts] = await Promise.all([
-    getProducts({ category, brand, search: searchParam, sort }),
+    getProducts({ category, brand, grade, thicknessMm: thickness, gsm, city, search: searchParam, sort }),
     getCatalogStats(),
     getProducts({}),
   ]);
@@ -145,8 +164,13 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
             <CatalogFilters
               categories={categories}
               brands={brands}
+              facets={facets}
               activeCategory={category}
               activeBrand={brand}
+              activeGrade={grade}
+              activeThickness={thickness !== undefined ? String(thickness) : undefined}
+              activeGsm={gsm !== undefined ? String(gsm) : undefined}
+              activeCity={city}
               activeSearch={searchParam}
               activeSort={sort}
               resultCount={products.length}

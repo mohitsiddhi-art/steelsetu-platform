@@ -2,14 +2,20 @@
 
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState, useTransition } from 'react';
-import { CatalogSort, SteelCategoryMeta } from '@/types/steel';
+import { CatalogFacets, CatalogSort, SteelCategoryMeta } from '@/types/steel';
 import { Search, SlidersHorizontal, X } from 'lucide-react';
 
 interface CatalogFiltersProps {
   categories: SteelCategoryMeta[];
   brands: string[];
+  /** Option lists (with counts) for the grade / thickness / GSM / city facets. */
+  facets: CatalogFacets;
   activeCategory?: string;
   activeBrand?: string;
+  activeGrade?: string;
+  activeThickness?: string;
+  activeGsm?: string;
+  activeCity?: string;
   activeSearch?: string;
   activeSort?: string;
   resultCount: number;
@@ -22,11 +28,24 @@ const SORT_OPTIONS: Array<{ value: CatalogSort; label: string }> = [
   { value: 'stock_desc', label: 'Stock: High → Low' },
 ];
 
+/**
+ * Catalogue facets.
+ *
+ * Every facet is a URL query parameter — `category`, `brand`, `grade`,
+ * `thickness`, `gsm`, `city`, `q`, `sort` — so a filtered view is shareable,
+ * survives a reload, works with the back button, and the server renders the
+ * already-filtered grid. Selecting the active value again clears that facet.
+ */
 export default function CatalogFilters({
   categories,
   brands,
+  facets,
   activeCategory,
   activeBrand,
+  activeGrade,
+  activeThickness,
+  activeGsm,
+  activeCity,
   activeSearch,
   activeSort,
   resultCount,
@@ -56,6 +75,17 @@ export default function CatalogFilters({
     [router, searchParams]
   );
 
+  /** Set one facet parameter, or clear it when the value is empty. */
+  const setParam = useCallback(
+    (key: string, value?: string) => {
+      applyParams((p) => {
+        if (value) p.set(key, value);
+        else p.delete(key);
+      });
+    },
+    [applyParams]
+  );
+
   const submitSearch = (value: string) => {
     applyParams((p) => {
       if (value.trim()) p.set('q', value.trim());
@@ -63,33 +93,45 @@ export default function CatalogFilters({
     });
   };
 
-  const setCategory = (code?: string) => {
-    applyParams((p) => {
-      if (code) p.set('category', code);
-      else p.delete('category');
-    });
-  };
-
-  const setBrand = (brand?: string) => {
-    applyParams((p) => {
-      if (brand) p.set('brand', brand);
-      else p.delete('brand');
-    });
-  };
-
-  const setSort = (sort: string) => {
-    applyParams((p) => {
-      if (sort && sort !== 'name_asc') p.set('sort', sort);
-      else p.delete('sort');
-    });
-  };
-
   const clearAll = () => {
     startTransition(() => router.push('/products'));
   };
 
-  const hasActiveFilters =
-    Boolean(activeCategory) || Boolean(activeBrand) || Boolean(activeSearch);
+  /** One chip per active facet, each carrying its own clear action. */
+  const activeFacets: Array<{ key: string; label: string; onClear: () => void }> = [];
+  if (activeCategory) {
+    activeFacets.push({
+      key: 'category',
+      label: categories.find((c) => c.code === activeCategory)?.label ?? activeCategory,
+      onClear: () => setParam('category'),
+    });
+  }
+  if (activeBrand) {
+    activeFacets.push({ key: 'brand', label: activeBrand, onClear: () => setParam('brand') });
+  }
+  if (activeGrade) {
+    activeFacets.push({ key: 'grade', label: activeGrade, onClear: () => setParam('grade') });
+  }
+  if (activeThickness) {
+    activeFacets.push({
+      key: 'thickness',
+      label: facets.thicknesses.find((o) => o.value === activeThickness)?.label ?? activeThickness,
+      onClear: () => setParam('thickness'),
+    });
+  }
+  if (activeGsm) {
+    activeFacets.push({
+      key: 'gsm',
+      label: facets.gsm.find((o) => o.value === activeGsm)?.label ?? `${activeGsm} GSM`,
+      onClear: () => setParam('gsm'),
+    });
+  }
+  if (activeCity) {
+    activeFacets.push({ key: 'city', label: activeCity, onClear: () => setParam('city') });
+  }
+
+  const hasActiveFilters = activeFacets.length > 0 || Boolean(activeSearch);
+  const totalCount = categories.reduce((acc, c) => acc + c.productCount, 0);
 
   return (
     <div className="space-y-4">
@@ -117,6 +159,7 @@ export default function CatalogFilters({
           <button
             onClick={() => setShowFilters((v) => !v)}
             aria-expanded={showFilters}
+            aria-controls="ss-catalog-facets"
             className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-300 transition-colors hover:border-slate-600 hover:text-white lg:hidden"
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -130,7 +173,9 @@ export default function CatalogFilters({
             <span className="hidden sm:inline">Sort</span>
             <select
               value={activeSort ?? 'name_asc'}
-              onChange={(e) => setSort(e.target.value)}
+              onChange={(e) =>
+                setParam('sort', e.target.value === 'name_asc' ? undefined : e.target.value)
+              }
               className="rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 focus:border-blue-500 focus:outline-none"
             >
               {SORT_OPTIONS.map((o) => (
@@ -146,15 +191,9 @@ export default function CatalogFilters({
       {/* Active filter chips */}
       {hasActiveFilters && (
         <div className="flex flex-wrap items-center gap-2">
-          {activeCategory && (
-            <FilterChip
-              label={
-                categories.find((c) => c.code === activeCategory)?.label ?? activeCategory
-              }
-              onClear={() => setCategory(undefined)}
-            />
-          )}
-          {activeBrand && <FilterChip label={activeBrand} onClear={() => setBrand(undefined)} />}
+          {activeFacets.map((f) => (
+            <FilterChip key={f.key} label={f.label} onClear={f.onClear} />
+          ))}
           {activeSearch && (
             <FilterChip label={`"${activeSearch}"`} onClear={() => submitSearch('')} />
           )}
@@ -167,65 +206,116 @@ export default function CatalogFilters({
         </div>
       )}
 
-      <div className={`${showFilters ? 'block' : 'hidden'} lg:block`}>
-        <div className="grid gap-4 lg:grid-cols-[220px_200px_1fr]">
-          {/* Category filter */}
-          <div>
-            <h3 className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-              Category
-            </h3>
-            <div className="space-y-0.5">
-              <FilterOption
-                label="All Categories"
-                count={categories.reduce((acc, c) => acc + c.productCount, 0)}
-                active={!activeCategory}
-                onClick={() => setCategory(undefined)}
-              />
-              {categories.map((c) => (
-                <FilterOption
-                  key={c.code}
-                  label={c.label}
-                  count={c.productCount}
-                  active={activeCategory === c.code}
-                  onClick={() => setCategory(activeCategory === c.code ? undefined : c.code)}
-                />
-              ))}
-            </div>
-          </div>
-
-          {/* Brand filter */}
-          <div>
-            <h3 className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-              Mill / Brand
-            </h3>
-            <div className="space-y-0.5">
-              <FilterOption
-                label="All Brands"
-                active={!activeBrand}
-                onClick={() => setBrand(undefined)}
-              />
-              {brands.map((b) => (
-                <FilterOption
-                  key={b}
-                  label={b}
-                  active={activeBrand === b}
-                  onClick={() => setBrand(activeBrand === b ? undefined : b)}
-                />
-              ))}
-            </div>
-          </div>
-
-          {/* Result count */}
-          <div className="flex items-end justify-end lg:items-end">
-            <p
-              className={`text-xs text-slate-400 ${isPending ? 'opacity-50' : ''}`}
-              aria-live="polite"
-            >
-              <span className="font-mono font-semibold text-white">{resultCount}</span>{' '}
-              {resultCount === 1 ? 'product' : 'products'} listed
-            </p>
-          </div>
+      {/* The mobile Filters button reveals this block; it is always open on lg. */}
+      <div id="ss-catalog-facets" className={`${showFilters ? 'block' : 'hidden'} lg:block`}>
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <FacetGroup
+            title="Category"
+            allLabel="All Categories"
+            allCount={totalCount}
+            options={categories.map((c) => ({
+              value: c.code,
+              label: c.label,
+              count: c.productCount,
+            }))}
+            active={activeCategory}
+            onSelect={(v) => setParam('category', v)}
+          />
+          <FacetGroup
+            title="Mill / Brand"
+            allLabel="All Mills"
+            allCount={totalCount}
+            options={brands.map((b) => ({ value: b, label: b }))}
+            active={activeBrand}
+            onSelect={(v) => setParam('brand', v)}
+          />
+          <FacetGroup
+            title="Grade"
+            allLabel="All Grades"
+            allCount={totalCount}
+            options={facets.grades}
+            active={activeGrade}
+            onSelect={(v) => setParam('grade', v)}
+          />
+          <FacetGroup
+            title="Thickness"
+            allLabel="All Thicknesses"
+            allCount={totalCount}
+            options={facets.thicknesses}
+            active={activeThickness}
+            onSelect={(v) => setParam('thickness', v)}
+          />
+          <FacetGroup
+            title="Zinc GSM"
+            allLabel="All GSM"
+            allCount={totalCount}
+            options={facets.gsm}
+            active={activeGsm}
+            onSelect={(v) => setParam('gsm', v)}
+          />
+          <FacetGroup
+            title="Dispatch City"
+            allLabel="All Cities"
+            allCount={totalCount}
+            options={facets.cities}
+            active={activeCity}
+            onSelect={(v) => setParam('city', v)}
+          />
         </div>
+
+        <p
+          className={`mt-4 text-right text-xs text-slate-400 ${isPending ? 'opacity-50' : ''}`}
+          aria-live="polite"
+        >
+          <span className="font-mono font-semibold text-white">{resultCount}</span>{' '}
+          {resultCount === 1 ? 'product' : 'products'} listed
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * One facet column: an "All …" row that clears the facet, then every value with
+ * the number of products it would leave. Clicking the active value clears it,
+ * matching the chips. The list scrolls rather than pushing the grid down.
+ */
+function FacetGroup({
+  title,
+  allLabel,
+  allCount,
+  options,
+  active,
+  onSelect,
+}: {
+  title: string;
+  allLabel: string;
+  allCount: number;
+  options: Array<{ value: string; label: string; count?: number }>;
+  active?: string;
+  onSelect: (value: string | undefined) => void;
+}) {
+  return (
+    <div>
+      <h3 className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+        {title}
+      </h3>
+      <div className="max-h-56 space-y-0.5 overflow-y-auto pr-1">
+        <FilterOption
+          label={allLabel}
+          count={allCount}
+          active={!active}
+          onClick={() => onSelect(undefined)}
+        />
+        {options.map((o) => (
+          <FilterOption
+            key={o.value}
+            label={o.label}
+            count={o.count}
+            active={active === o.value}
+            onClick={() => onSelect(active === o.value ? undefined : o.value)}
+          />
+        ))}
       </div>
     </div>
   );

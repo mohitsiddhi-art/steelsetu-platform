@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import {
+  CatalogFacets,
   CatalogFilters,
   CatalogSort,
   CatalogStats,
@@ -488,6 +489,18 @@ function comparator(sort: CatalogSort | undefined) {
   }
 }
 
+/**
+ * The zinc coating mass a `coating` code declares, in GSM — `"120GSM"` → 120.
+ *
+ * Returns `undefined` for the Al-Zn codes (`AZ150` / `AZ70`) and for `NONE` /
+ * `CUSTOM`, which state no zinc mass. Kept here (rather than reusing the display
+ * helper) so the filter never depends on presentation code.
+ */
+export function coatingZincMass(coating: string | undefined): number | undefined {
+  const m = /^(\d{1,4})\s*GSM$/i.exec((coating ?? '').trim());
+  return m ? Number(m[1]) : undefined;
+}
+
 export async function getProducts(filters: CatalogFilters = {}): Promise<SteelProduct[]> {
   let dbProducts: SteelProduct[] = [];
   const { data, error } = await supabase.from('products').select('*').limit(500);
@@ -508,6 +521,15 @@ export async function getProducts(filters: CatalogFilters = {}): Promise<SteelPr
     if (filters.category && p.category !== filters.category) return false;
     if (filters.brand && p.brand !== filters.brand) return false;
     if (filters.inStockOnly && !p.isInStock) return false;
+    if (filters.grade && (p.grade ?? '') !== filters.grade) return false;
+    if (filters.city && (p.city ?? '') !== filters.city) return false;
+    if (
+      filters.thicknessMm !== undefined &&
+      Math.abs(p.thicknessMm - filters.thicknessMm) > 0.005
+    ) {
+      return false;
+    }
+    if (filters.gsm !== undefined && coatingZincMass(p.coating) !== filters.gsm) return false;
     if (filters.search?.trim()) {
       const terms = filters.search.trim().toLowerCase().split(/\s+/).filter(Boolean);
       const matchesAll = terms.every((term) => {
@@ -591,6 +613,61 @@ export async function getBrands(): Promise<string[]> {
     if (p.brand) brands.add(p.brand);
   }
   return Array.from(brands).sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * The option lists behind the grade / thickness / GSM / city facets, each value
+ * carrying the number of catalogue rows it would leave.
+ *
+ * Derived from the same merged catalogue the grid renders, so an option's count
+ * is exactly what selecting it returns — and a single `getProducts({})` call
+ * feeds all four lists (the page previously fetched the catalogue once per
+ * facet helper).
+ */
+export async function getCatalogFacets(): Promise<CatalogFacets> {
+  const all = await getProducts({});
+
+  /** Tally rows by a key, skipping rows where the attribute is absent. */
+  const tally = (pick: (p: SteelProduct) => string | undefined) => {
+    const counts = new Map<string, number>();
+    for (const p of all) {
+      const value = pick(p);
+      if (value) counts.set(value, (counts.get(value) ?? 0) + 1);
+    }
+    return counts;
+  };
+
+  const toOptions = (counts: Map<string, number>): CatalogFacets['grades'] =>
+    Array.from(counts, ([value, count]) => ({ value, label: value, count }));
+
+  const grades = toOptions(tally((p) => p.grade)).sort((a, b) => a.label.localeCompare(b.label));
+
+  // Thickness: one option per distinct millimetre value, low to high. The label
+  // is the plain number so 0.4 reads "0.4 mm" and 50 reads "50 mm".
+  const thicknessCounts = new Map<string, number>();
+  for (const p of all) {
+    const value = String(p.thicknessMm);
+    thicknessCounts.set(value, (thicknessCounts.get(value) ?? 0) + 1);
+  }
+  const thicknesses = Array.from(thicknessCounts, ([value, count]) => ({
+    value,
+    label: `${value} mm`,
+    count,
+  })).sort((a, b) => Number(a.value) - Number(b.value));
+
+  // GSM: only the codes that actually declare a zinc mass (80GSM / 120GSM here),
+  // never the Al-Zn codes.
+  const gsm = Array.from(
+    tally((p) => {
+      const mass = coatingZincMass(p.coating);
+      return mass === undefined ? undefined : String(mass);
+    }),
+    ([value, count]) => ({ value, label: `${value} GSM`, count }),
+  ).sort((a, b) => Number(a.value) - Number(b.value));
+
+  const cities = toOptions(tally((p) => p.city)).sort((a, b) => a.label.localeCompare(b.label));
+
+  return { grades, thicknesses, gsm, cities };
 }
 
 export async function getCatalogStats(): Promise<CatalogStats> {

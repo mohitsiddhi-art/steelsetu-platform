@@ -98,6 +98,36 @@ export interface CatalogFilters {
   search?: string;
   inStockOnly?: boolean;
   sort?: CatalogSort;
+  /** Exact `products.grade`, e.g. "IS 2062 E250". */
+  grade?: string;
+  /** Exact `products.thickness_mm`, compared with a small float tolerance. */
+  thicknessMm?: number;
+  /** Zinc coating mass in GSM taken from `products.coating` (`"120GSM"` → 120). */
+  gsm?: number;
+  /** Exact `products.city` (the dispatch city). */
+  city?: string;
+}
+
+/** One selectable value in a catalogue facet, with the count it would return. */
+export interface CatalogFacetOption {
+  /** What goes into the query string. */
+  value: string;
+  /** What the buyer reads. */
+  label: string;
+  /** How many catalogue rows this option leaves selected. */
+  count: number;
+}
+
+/**
+ * The option lists behind the grade / thickness / GSM / city facets. Each is
+ * derived from the same merged catalogue the grid renders, so an option's
+ * `count` is exactly what selecting it returns.
+ */
+export interface CatalogFacets {
+  grades: CatalogFacetOption[];
+  thicknesses: CatalogFacetOption[];
+  gsm: CatalogFacetOption[];
+  cities: CatalogFacetOption[];
 }
 
 export type CatalogSort = 'price_asc' | 'price_desc' | 'stock_desc' | 'name_asc';
