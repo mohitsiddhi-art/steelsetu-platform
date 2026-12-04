@@ -2,9 +2,10 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { Menu, X, Phone } from 'lucide-react';
+import { ChevronDown, Menu, X, Phone } from 'lucide-react';
 import SteelsetuLogo from '@/components/brand/SteelsetuLogo';
 import LanguageToggle from '@/components/brand/LanguageToggle';
+import { PRODUCT_NAV_ITEMS } from '@/lib/nav';
 
 /**
  * The clean product & community layer header.
@@ -14,19 +15,10 @@ import LanguageToggle from '@/components/brand/LanguageToggle';
  * layer is about reading data, so the chrome stays out of the way.
  */
 
-const NAV_LINKS = [
-  { href: '/products', label: 'Products' },
-  { href: '/suppliers', label: 'Suppliers' },
-  { href: '/prices', label: 'Prices' },
-  { href: '/calculators', label: 'Calculators' },
-  { href: '/blog', label: 'Blog' },
-  { href: '/about', label: 'About' },
-  { href: '/contact', label: 'Contact' },
-];
-
 export default function ProductHeader() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8);
@@ -54,15 +46,53 @@ export default function ProductHeader() {
             <SteelsetuLogo tone="light" animated={false} compact />
 
             <nav className="hidden items-center gap-1 lg:flex" aria-label="Primary">
-              {NAV_LINKS.map((link) => (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  className="rounded-lg px-3 py-2 text-[0.85rem] font-medium text-ss-muted transition-colors hover:bg-ss-light hover:text-ss-text"
-                >
-                  {link.label}
-                </Link>
-              ))}
+              {PRODUCT_NAV_ITEMS.map((item) =>
+                item.items ? (
+                  <div
+                    key={item.href}
+                    className="group relative"
+                    onMouseEnter={() => setToolsOpen(true)}
+                    onMouseLeave={() => setToolsOpen(false)}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setToolsOpen((v) => !v)}
+                      aria-expanded={toolsOpen}
+                      aria-haspopup="true"
+                      className="flex items-center gap-1 rounded-lg px-3 py-2 text-[0.85rem] font-medium text-ss-muted transition-colors hover:bg-ss-light hover:text-ss-text"
+                    >
+                      {item.label}
+                      <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                    <div
+                      className={`${
+                        toolsOpen ? 'block' : 'hidden'
+                      } absolute left-0 top-full z-50 w-60 pt-2 group-focus-within:block`}
+                    >
+                      <div className="rounded-2xl border border-ss-line bg-white p-2 shadow-xl">
+                        {item.items.map((sub) => (
+                          <Link
+                            key={sub.href}
+                            href={sub.href}
+                            onClick={() => setToolsOpen(false)}
+                            className="block rounded-lg px-3 py-2 text-[0.85rem] font-medium text-ss-muted transition-colors hover:bg-ss-light hover:text-ss-text"
+                          >
+                            {sub.label}
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className="rounded-lg px-3 py-2 text-[0.85rem] font-medium text-ss-muted transition-colors hover:bg-ss-light hover:text-ss-text"
+                  >
+                    {item.label}
+                  </Link>
+                )
+              )}
             </nav>
 
             <div className="flex items-center gap-2.5">
@@ -128,16 +158,40 @@ export default function ProductHeader() {
             </div>
 
             <nav className="flex flex-col gap-1" aria-label="Mobile">
-              {NAV_LINKS.map((link) => (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  onClick={() => setMenuOpen(false)}
-                  className="rounded-lg px-3 py-3 text-base font-medium text-ss-text transition-colors hover:bg-ss-light"
-                >
-                  {link.label}
-                </Link>
-              ))}
+              {PRODUCT_NAV_ITEMS.map((item) =>
+                item.items ? (
+                  <div key={item.href} className="pt-2">
+                    <Link
+                      href={item.href}
+                      onClick={() => setMenuOpen(false)}
+                      className="ss-eyebrow block rounded-lg px-3 py-2 text-ss-muted transition-colors hover:text-ss-text"
+                    >
+                      {item.label}
+                    </Link>
+                    <div className="ml-3 flex flex-col gap-1 border-l border-ss-line pl-3">
+                      {item.items.map((sub) => (
+                        <Link
+                          key={sub.href}
+                          href={sub.href}
+                          onClick={() => setMenuOpen(false)}
+                          className="rounded-lg px-3 py-2.5 text-[0.95rem] font-medium text-ss-text transition-colors hover:bg-ss-light"
+                        >
+                          {sub.label}
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setMenuOpen(false)}
+                    className="rounded-lg px-3 py-3 text-base font-medium text-ss-text transition-colors hover:bg-ss-light"
+                  >
+                    {item.label}
+                  </Link>
+                )
+              )}
             </nav>
 
             <div className="mt-6 flex flex-col gap-3">

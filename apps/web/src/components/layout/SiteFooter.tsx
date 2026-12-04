@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Mail, MessageCircle, MapPin, Phone, Building2 } from 'lucide-react';
 import SteelsetuLogo from '@/components/brand/SteelsetuLogo';
+import { TOOL_PATHS } from '@/lib/tools';
 import FooterYear from './FooterYear';
 
 /**
@@ -37,7 +38,8 @@ const FOOTER_LINKS = [
     title: 'Catalogue',
     links: [
       { href: '/products', label: 'All Products' },
-      { href: '/suppliers', label: 'Brands & Suppliers' },
+      { href: '/suppliers', label: 'Suppliers' },
+      { href: '/brands', label: 'Brands' },
       { href: '/prices', label: 'Live Prices' },
       { href: '/compare', label: 'Compare Products' },
     ],
@@ -45,10 +47,11 @@ const FOOTER_LINKS = [
   {
     title: 'Tools',
     links: [
-      { href: '/calculators', label: 'Steel Weight Calculator' },
-      { href: '/calculators#converter', label: 'Unit Converter' },
-      { href: '/calculators#estimator', label: 'Cost Estimator' },
-      { href: '/blog', label: 'Steel Blog' },
+      { href: TOOL_PATHS.calculators, label: 'Calculators' },
+      { href: TOOL_PATHS.billGenerator, label: 'Bill Generator' },
+      { href: TOOL_PATHS.weight, label: 'Weight Calculator' },
+      { href: TOOL_PATHS.unitConverter, label: 'Unit Converter' },
+      { href: TOOL_PATHS.landedCost, label: 'Landed Cost Estimator' },
     ],
   },
   {

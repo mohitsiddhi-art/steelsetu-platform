@@ -2,8 +2,9 @@
 // @ts-nocheck
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import Link from 'next/link';
+import { CALCULATOR_TOOLS } from '@/lib/tools';
 import {
   Scale,
   Calculator,
@@ -24,6 +25,23 @@ import { SHAPES, calculateShapeWeight } from '@/lib/steelCalculator';
 import { formatInr, formatTons } from '@/lib/format';
 import { buildWhatsAppUrl, getWhatsAppNumber } from '@/lib/whatsapp';
 import { CalcInput, CalcLabel, GlassPanel, SegmentOption } from './CalcField';
+
+/**
+ * One icon per tool id (from `lib/tools`). Kept here because icons are JSX
+ * components; the ids and labels live in the shared list.
+ */
+const TOOL_ICONS: Record<string, typeof Scale> = {
+  weight: Scale,
+  gst: Percent,
+  landed: IndianRupee,
+  gauge: Ruler,
+  udhaar: Clock,
+  roofing: Building,
+  margin: Calculator,
+  breakeven: FileSpreadsheet,
+  dispatch: Truck,
+  inventory: ShieldCheck,
+};
 
 export default function BusinessCalculatorsSuite() {
   const [activeTab, setActiveTab] = useState<
@@ -159,18 +177,29 @@ export default function BusinessCalculatorsSuite() {
     return { reorderPoint, stockValuation };
   }, [dailySalesMt, leadTimeDays, safetyStockDays]);
 
-  const tabs = [
-    { id: 'weight', label: '1. Steel Weight', icon: Scale },
-    { id: 'gst', label: '2. GST & Proforma', icon: Percent },
-    { id: 'landed', label: '3. Landed Cost', icon: IndianRupee },
-    { id: 'gauge', label: '4. Gauge Converter', icon: Ruler },
-    { id: 'udhaar', label: '5. Udhaar Tracker', icon: Clock },
-    { id: 'roofing', label: '6. Roofing Estimator', icon: Building },
-    { id: 'margin', label: '7. Profit Margin', icon: Calculator },
-    { id: 'breakeven', label: '8. Break-Even Builder', icon: FileSpreadsheet },
-    { id: 'dispatch', label: '9. Truck Dispatch', icon: Truck },
-    { id: 'inventory', label: '10. Inventory ROP', icon: ShieldCheck },
-  ];
+  // Tab labels and ids come from `lib/tools`, so a deep link built anywhere
+  // (`/calculators#weight` and friends) always names a tab that exists.
+  const tabs = CALCULATOR_TOOLS.map((tool, i) => ({
+    id: tool.id,
+    label: `${i + 1}. ${tool.label}`,
+    icon: TOOL_ICONS[tool.id],
+  }));
+
+  // Deep links: the tool tabs are fragment targets, not DOM ids, so the hash is
+  // read on mount and on change. Before this the hash was ignored entirely and
+  // every `/calculators#…` link in the site was a no-op.
+  useEffect(() => {
+    const fromHash = () => {
+      const id = window.location.hash.replace('#', '');
+      if (CALCULATOR_TOOLS.some((tool) => tool.id === id)) {
+        setActiveTab(id as Parameters<typeof setActiveTab>[0]);
+      }
+    };
+    fromHash();
+    window.addEventListener('hashchange', fromHash);
+    return () => window.removeEventListener('hashchange', fromHash);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div className="space-y-8">
@@ -182,7 +211,11 @@ export default function BusinessCalculatorsSuite() {
           return (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id as any)}
+              onClick={() => {
+                setActiveTab(tab.id as any);
+                // Keep the URL shareable and the back button honest.
+                window.history.replaceState(null, '', `#${tab.id}`);
+              }}
               className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
                 isActive
                   ? 'bg-ss-orange text-white shadow-lg shadow-orange-500/20'
