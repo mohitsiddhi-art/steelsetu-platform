@@ -1,40 +1,55 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Quote, Star } from 'lucide-react';
+import {
+  BadgeCheck,
+  Calculator,
+  ChevronLeft,
+  ChevronRight,
+  Layers,
+  Truck,
+  type LucideIcon,
+} from 'lucide-react';
 import Reveal from './Reveal';
 
 /**
- * Section 7 — "Testimonials Carousel".
+ * Section 7 — "Why Buyers Use the Desk".
  *
- * A touch-draggable slider. Pointer events handle the drag on desktop and
- * touch on a phone, and the arrow buttons give keyboard users a way through
- * it. The dots are real buttons so they are reachable by Tab.
+ * This replaced a testimonial carousel whose quotes and people were invented
+ * (three named buyers in Hyderabad, Raipur and Pune, plus a five-star rating).
+ * Rather than dress up invented praise, the section now states what the desk
+ * actually provides — each claim is checkable elsewhere on the site — and says
+ * plainly that there are no testimonials yet.
+ *
+ * The carousel mechanics are unchanged: pointer drag, arrow buttons and
+ * keyboard support.
  */
-const TESTIMONIALS = [
+interface Capability {
+  icon: LucideIcon;
+  title: string;
+  body: string;
+}
+
+const CAPABILITIES: Capability[] = [
   {
-    name: 'Rakesh Menon',
-    role: 'Contractor',
-    city: 'Hyderabad',
-    quote:
-      'I used to run four different WhatsApp groups to compare rates. Now I post one requirement and the quotes come back the same evening. The 48% jump in leads was real for us.',
-    rating: 5,
+    icon: Layers,
+    title: 'One requirement, one place',
+    body: 'Compare grades side by side — Fe 500D against Fe 550D, IS 277 against IS 513 — with the mill reference and specification attached to each listing. No more carrying four supplier chats in your head.',
   },
   {
-    name: 'Priya Sharma',
-    role: 'Processor',
-    city: 'Raipur',
-    quote:
-      'The grade comparison page is what sold my team. Fe 500D against Fe 550D, with the mill certificates right there — no more arguing about what the supplier actually sent.',
-    rating: 5,
+    icon: BadgeCheck,
+    title: 'Rates that say what they are',
+    body: 'Every figure on Steelsetu is indicative and excludes GST and freight, and the catalogue now shows "rate on request" where no rate is published rather than printing a zero. Confirm before you commit to a load.',
   },
   {
-    name: 'Anil Kulkarni',
-    role: 'Fabricator',
-    city: 'Pune',
-    quote:
-      'The weight calculator alone saves me an afternoon every month. We stopped over-ordering by three to four percent once the estimate matched the actual bill.',
-    rating: 5,
+    icon: Truck,
+    title: 'Built for the Burrabazar lane',
+    body: 'The desk works the Bengal trade lines — Kolkata, Howrah, Durgapur, Jamshedpur — and the brand pages are a mill reference, not a dealership claim.',
+  },
+  {
+    icon: Calculator,
+    title: 'Tools before you enquire',
+    body: 'Weight, GST, landed cost, gauge, margin and dispatch calculators are open without a login, so you can build the number before the first call.',
   },
 ];
 
@@ -45,7 +60,7 @@ export default function TestimonialsCarousel() {
   const pointerStart = useRef<{ x: number; index: number } | null>(null);
 
   const go = useCallback((delta: number) => {
-    setIndex((prev) => (prev + delta + TESTIMONIALS.length) % TESTIMONIALS.length);
+    setIndex((prev) => (prev + delta + CAPABILITIES.length) % CAPABILITIES.length);
   }, []);
 
   // Keyboard support when the slider has focus.
@@ -84,13 +99,18 @@ export default function TestimonialsCarousel() {
     >
       <div className="ss-container">
         <Reveal className="mx-auto max-w-2xl text-center">
-          <p className="ss-eyebrow text-ss-orange">Testimonials</p>
+          <p className="ss-eyebrow text-ss-orange">The Desk</p>
           <h2
             id="testimonials-heading"
             className="ss-h2 mt-3 text-3xl text-white sm:text-4xl"
           >
-            Trusted on the Ground
+            Why Buyers Use the Desk
           </h2>
+          <p className="mt-4 text-[0.9rem] leading-relaxed text-slate-400">
+            No testimonials yet — as a young desk we would rather show you the directory and the
+            tools than dress up invented praise. These four things are checkable on this site
+            today.
+          </p>
         </Reveal>
 
         <Reveal delay={80} className="mt-12">
@@ -113,51 +133,24 @@ export default function TestimonialsCarousel() {
                   transform: `translate3d(calc(${-index * 100}% + ${drag}px), 0, 0)`,
                 }}
               >
-                {TESTIMONIALS.map((t) => (
-                  <figure
-                    key={t.name}
-                    className="w-full shrink-0 px-1"
-                    aria-hidden={false}
-                  >
-                    <div className="ss-glass ss-hairline relative rounded-3xl p-8 sm:p-11">
-                      <Quote
+                {CAPABILITIES.map((c) => (
+                  <figure key={c.title} className="w-full shrink-0 px-1">
+                    <div className="ss-glass ss-hairline relative min-h-[19rem] rounded-3xl p-8 sm:p-11">
+                      <c.icon
                         className="absolute right-9 top-8 h-16 w-16 text-white/[0.05]"
                         aria-hidden="true"
                       />
 
-                      <div
-                        className="flex gap-1"
-                        aria-label={`${t.rating} out of 5 stars`}
-                      >
-                        {Array.from({ length: t.rating }, (_, i) => (
-                          <Star
-                            key={i}
-                            className="h-4 w-4 fill-ss-orange text-ss-orange"
-                            aria-hidden="true"
-                          />
-                        ))}
-                      </div>
+                      <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-ss-blue/15">
+                        <c.icon className="h-5 w-5 text-ss-blue" aria-hidden="true" />
+                      </span>
 
-                      <blockquote className="mt-5 text-[1.02rem] leading-relaxed text-slate-200 sm:text-[1.12rem]">
-                        &ldquo;{t.quote}&rdquo;
-                      </blockquote>
-
-                      <figcaption className="mt-7 flex items-center gap-3.5">
-                        <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-ss-blue/15 text-[0.85rem] font-bold text-ss-blue">
-                          {t.name
-                            .split(' ')
-                            .map((w) => w[0])
-                            .join('')}
-                        </span>
-                        <span>
-                          <span className="block text-[0.92rem] font-semibold text-white">
-                            {t.name}
-                          </span>
-                          <span className="block text-[0.78rem] text-slate-500">
-                            {t.role} · {t.city}
-                          </span>
-                        </span>
-                      </figcaption>
+                      <h3 className="mt-5 text-[1.05rem] font-semibold text-white sm:text-[1.15rem]">
+                        {c.title}
+                      </h3>
+                      <p className="mt-3 text-[0.94rem] leading-relaxed text-slate-300">
+                        {c.body}
+                      </p>
                     </div>
                   </figure>
                 ))}
@@ -168,7 +161,7 @@ export default function TestimonialsCarousel() {
             <button
               type="button"
               onClick={() => go(-1)}
-              aria-label="Previous testimonial"
+              aria-label="Previous"
               className="ss-tap absolute -left-3 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-ss-graphite/80 text-white backdrop-blur-md transition-colors hover:bg-ss-graphite sm:-left-5"
             >
               <ChevronLeft className="h-5 w-5" aria-hidden="true" />
@@ -176,7 +169,7 @@ export default function TestimonialsCarousel() {
             <button
               type="button"
               onClick={() => go(1)}
-              aria-label="Next testimonial"
+              aria-label="Next"
               className="ss-tap absolute -right-3 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-ss-graphite/80 text-white backdrop-blur-md transition-colors hover:bg-ss-graphite sm:-right-5"
             >
               <ChevronRight className="h-5 w-5" aria-hidden="true" />
@@ -187,15 +180,15 @@ export default function TestimonialsCarousel() {
           <div
             className="mt-8 flex items-center justify-center gap-2"
             role="tablist"
-            aria-label="Choose a testimonial"
+            aria-label="Choose a slide"
           >
-            {TESTIMONIALS.map((t, i) => (
+            {CAPABILITIES.map((c, i) => (
               <button
-                key={t.name}
+                key={c.title}
                 type="button"
                 role="tab"
                 aria-selected={i === index}
-                aria-label={`Testimonial from ${t.name}`}
+                aria-label={c.title}
                 onClick={() => setIndex(i)}
                 className={`h-2 rounded-full transition-all duration-300 ${
                   i === index

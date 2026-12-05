@@ -21,7 +21,7 @@ const STEPS = [
     key: 'search',
     title: 'Search',
     blurb:
-      'Search by brand, grade, size or city across 10,000+ live SKUs — or let us post the requirement for you.',
+      'Search the catalogue by brand, grade, size or city — or let the desk post the requirement for you.',
     Icon: Search,
     href: '/products',
   },
@@ -45,7 +45,7 @@ const STEPS = [
     key: 'quote',
     title: 'Get Quotation',
     blurb:
-      'Verified quotes land in your dashboard, typically within 24 hours of posting.',
+      'Quotes come back against mills the desk already buys from, usually within one working day of posting.',
     Icon: Handshake,
     href: '/dashboard',
   },

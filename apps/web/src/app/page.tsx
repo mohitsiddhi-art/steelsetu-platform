@@ -26,7 +26,7 @@ export const metadata: Metadata = {
   // out in full and renders exactly as below (verified in the served HTML).
   title: 'Steelsetu | Pan-India B2B Industrial Steel Trading & Supply Platform',
   description:
-    'Build the Right Connection. Source the Right Steel. Post one requirement and get verified quotes for TMT bars, MS pipes, GI/PPGL roofing sheets, plates and coils from Indian mills across 25+ cities.',
+    'Build the Right Connection. Source the Right Steel. Post one requirement and get quotes for TMT bars, MS pipes, GI/PPGL roofing sheets, plates and coils, with the mill and stockist lanes of Burrabazar and eastern India behind the desk.',
   alternates: { canonical: '/' },
 };
 
