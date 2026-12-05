@@ -25,7 +25,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { buildWhatsAppUrl, getWhatsAppNumber } from '@/lib/whatsapp';
+import { buildWhatsAppUrl, getMoneyConfirmWhatsAppUrl, getWhatsAppNumber } from '@/lib/whatsapp';
 import { nextDocumentStatuses, type DocumentStatus } from '@/lib/docStatus';
 import {
   EMPTY_CRM_SNAPSHOT,
@@ -302,10 +302,34 @@ export default function TradeDeskCrmClient({ initialRfqs }: { initialRfqs: unkno
             run('Add party', () => addCustomer(input), (c) => `Party “${c.name}” added to your khata.`)
           }
           onReceipt={(input) =>
-            run('Post receipt', () => postReceipt(input), (r) => `Receipt ${r.voucherRef} posted.`)
+            run('Post receipt', () => postReceipt(input), (r) => {
+              // Phase C — a receipt is money in: hand the desk a one-click
+              // confirmation to forward on WhatsApp (+91 98830 51500).
+              const name = snapshot.customers.find((c) => c.id === input.partyId)?.name ?? '';
+              return `Receipt ${r.voucherRef} posted. Send confirmation: ${getMoneyConfirmWhatsAppUrl(
+                {
+                  label: 'Receipt received',
+                  amountInr: input.amountInr,
+                  voucherRef: r.voucherRef,
+                  partyName: name,
+                  direction: 'in',
+                }
+              )}`;
+            })
           }
           onPayment={(input) =>
-            run('Post payment', () => postPayment(input), (r) => `Payment ${r.voucherRef} posted.`)
+            run('Post payment', () => postPayment(input), (r) => {
+              const name = snapshot.vendors.find((v) => v.id === input.partyId)?.name ?? '';
+              return `Payment ${r.voucherRef} posted. Send confirmation: ${getMoneyConfirmWhatsAppUrl(
+                {
+                  label: 'Payment released',
+                  amountInr: input.amountInr,
+                  voucherRef: r.voucherRef,
+                  partyName: name,
+                  direction: 'out',
+                }
+              )}`;
+            })
           }
           loadStatement={loadPartyStatement}
         />

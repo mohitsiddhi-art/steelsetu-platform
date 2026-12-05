@@ -3,6 +3,11 @@ import AdminLogoutButton from '@/components/layout/AdminLogoutButton';
 import Link from 'next/link';
 import { connection } from 'next/server';
 import { requireAdminRole } from '@/services/adminGuard';
+import NotificationBell from '@/components/notifications/NotificationBell';
+import {
+  getMyNotifications,
+  getUnreadNotificationCount,
+} from '@/services/notificationService';
 import { Shield, Users, TrendingUp, AlertCircle, FileText, ShieldAlert, ScrollText } from 'lucide-react';
 
 export const instant = false;
@@ -17,9 +22,20 @@ export default async function AdminOverviewPage() {
   // Second lock: even if the proxy guard were bypassed, the page refuses to
   // render without a valid signed session for the `admin` role.
   await requireAdminRole(['admin']);
+
+  // Admin signs in with the env-credential cookie, not a Supabase session, so
+  // this feed stays empty until a row is addressed to an admin account.
+  const [notificationItems, notificationUnread] = await Promise.all([
+    getMyNotifications(8),
+    getUnreadNotificationCount(),
+  ]);
+
   return (
     <div className="min-h-screen bg-slate-950 text-white flex flex-col">
       <Navbar />
+      <div className="ss-container flex justify-end pt-6">
+        <NotificationBell items={notificationItems} unread={notificationUnread} />
+      </div>
       <div className="ss-container py-10 space-y-8">
         <div className="flex items-center justify-between">
           <div>

@@ -1,4 +1,5 @@
 import { createSupabaseServerClient } from '@/lib/supabaseServer';
+import { emitTenantNotification } from '@/services/notificationService';
 import { DOCUMENT_STATUSES, canTransitionDocument } from '@/lib/docStatus';
 import type { DocumentStatus } from '@/lib/docStatus';
 import {
@@ -1336,6 +1337,19 @@ async function postPartyVoucher(
   const ref = input.reference?.trim() || voucherRef(kind === 'customer' ? 'RCPT' : 'PAY');
   const isReceipt = kind === 'customer';
 
+  // Phase C — the party's balance BEFORE this posting decides whether the money
+  // is against dues or an advance on account. Read from the append-only ledger,
+  // so the classification cannot drift from the entries themselves.
+  const { data: priorRows } = await client
+    .from('ledger_entries')
+    .select('debit_inr, credit_inr')
+    .eq('account_type', kind)
+    .eq('party_id', input.partyId);
+  const priorDebit = (priorRows ?? []).reduce((sum, r) => sum + num(r.debit_inr), 0);
+  const priorCredit = (priorRows ?? []).reduce((sum, r) => sum + num(r.credit_inr), 0);
+  // Positive = the party owes us (customer) / we owe the party (vendor).
+  const priorDues = isReceipt ? priorDebit - priorCredit : priorCredit - priorDebit;
+
   const lines: LedgerLine[] = isReceipt
     ? [
         // Money in: cash/bank increases.
@@ -1371,6 +1385,38 @@ async function postPartyVoucher(
   });
 
   if (!posted.ok) return { ok: false, error: posted.error };
+
+  // Phase C — notify the tenant. `emitTenantNotification` swallows its own
+  // errors by design: the voucher is already in the append-only ledger, and a
+  // notification problem must never turn a posted payment into a failure.
+  const againstDues = priorDues > 0;
+  const kindTag = isReceipt
+    ? againstDues
+      ? 'receipt_invoice'
+      : 'receipt_advance'
+    : againstDues
+      ? 'payment_invoice'
+      : 'payment_advance';
+  const rupees = `₹${amount.toLocaleString('en-IN')}`;
+  const title = isReceipt
+    ? againstDues
+      ? `Receipt ${rupees} against dues — ${party.name}`
+      : `Advance received ${rupees} — ${party.name}`
+    : againstDues
+      ? `Payment ${rupees} against bill — ${party.name}`
+      : `Advance paid ${rupees} — ${party.name}`;
+
+  await emitTenantNotification({
+    merchantId: merchant.data.id,
+    kind: kindTag,
+    title,
+    body: `${ref} · ${mode === 'bank' ? 'Bank' : 'Cash'}`,
+    href: '/dashboard',
+    amountInr: amount,
+    voucherRef: ref,
+    partyName: party.name,
+  });
+
   return { ok: true, data: { posted: posted.data?.posted ?? 0, voucherRef: ref } };
 }
 

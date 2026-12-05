@@ -1,6 +1,12 @@
 import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import { getCurrentProfile } from '@/services/userService';
+import Link from 'next/link';
+import NotificationBell from '@/components/notifications/NotificationBell';
+import {
+  getMyNotifications,
+  getUnreadNotificationCount,
+} from '@/services/notificationService';
 
 /**
  * The role-scoped shell for the dashboard tree.
@@ -42,5 +48,26 @@ export default async function DashboardRoleLayout({
     redirect(`/dashboard/${role}`);
   }
 
-  return <>{children}</>;
+  // Only the caller's own rows are visible (RLS); both reads never throw.
+  const [notificationItems, notificationUnread] = await Promise.all([
+    getMyNotifications(8),
+    getUnreadNotificationCount(),
+  ]);
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100">
+      <header className="sticky top-0 z-30 border-b border-white/10 bg-ss-graphite/80 backdrop-blur-xl">
+        <div className="ss-container flex h-14 items-center justify-between gap-3">
+          <Link
+            href={`/dashboard/${role}`}
+            className="text-[0.8rem] font-semibold text-slate-300 hover:text-white"
+          >
+            {role === 'seller' ? 'Seller workspace' : 'Buyer workspace'}
+          </Link>
+          <NotificationBell items={notificationItems} unread={notificationUnread} />
+        </div>
+      </header>
+      {children}
+    </div>
+  );
 }

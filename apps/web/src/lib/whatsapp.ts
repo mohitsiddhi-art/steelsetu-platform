@@ -75,3 +75,38 @@ export function buildProductMessage(product: SteelProduct): string {
 export function getProductWhatsAppUrl(product: SteelProduct): string {
   return buildWhatsAppUrl(getWhatsAppNumber(), buildProductMessage(product));
 }
+
+/**
+ * The pre-filled confirmation a trader forwards after money has moved.
+ *
+ * The wording follows the ledger's own vocabulary — an advance is money on
+ * account, a receipt/payment is money against dues — so the message a buyer or
+ * vendor receives matches the entry that was posted rather than a generic
+ * "payment received".
+ */
+export interface MoneyConfirmInput {
+  /** Ledger wording, e.g. "Advance received" or "Bill payment". */
+  label: string;
+  amountInr: number;
+  voucherRef: string;
+  partyName?: string;
+  /** 'in' = money received from a customer, 'out' = money paid to a vendor. */
+  direction?: 'in' | 'out';
+}
+
+export function buildMoneyConfirmMessage(input: MoneyConfirmInput): string {
+  const amount = `₹${input.amountInr.toLocaleString('en-IN')}`;
+  const who = input.partyName?.trim() ? ` — ${input.partyName.trim()}` : '';
+  const ref = input.voucherRef?.trim() ? ` (voucher ${input.voucherRef.trim()})` : '';
+  const closing =
+    input.direction === 'out'
+      ? 'Please confirm receipt of this payment.'
+      : 'Please confirm this amount is noted against your account.';
+
+  return `Hi, this is to confirm: ${input.label} ${amount}${who}${ref}. ${closing} — ${BUSINESS_NAME}`;
+}
+
+/** Ready-to-drop wa.me link for a money confirmation. */
+export function getMoneyConfirmWhatsAppUrl(input: MoneyConfirmInput): string {
+  return buildWhatsAppUrl(getWhatsAppNumber(), buildMoneyConfirmMessage(input));
+}
