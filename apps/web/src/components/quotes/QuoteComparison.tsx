@@ -10,7 +10,8 @@ import {
   MessageCircle,
   ShoppingCart,
 } from 'lucide-react';
-import type { MyQuote } from '@/services/quoteService';
+import type { MyQuote, QuoteStatus } from '@/services/quoteService';
+import { isPlaceableByBuyer, stageLabel } from '@/lib/quoteStage';
 import { placeOrderAction } from '@/app/actions/orderActions';
 import { buildWhatsAppUrl, getWhatsAppNumber } from '@/lib/whatsapp';
 import { formatInr } from '@/lib/format';
@@ -24,16 +25,7 @@ import { formatInr } from '@/lib/format';
  * copied to the order verbatim.
  */
 
-const STATUS_LABEL: Record<string, string> = {
-  issued: 'Awaiting decision',
-  viewed: 'Awaiting decision',
-  accepted: 'Accepted',
-  rejected: 'Revision requested',
-  expired: 'Expired',
-  withdrawn: 'Withdrawn',
-};
-
-const PLACEABLE = new Set(['issued', 'viewed', 'accepted']);
+const isPlaceable = (status: string) => isPlaceableByBuyer(status as QuoteStatus);
 
 function Missing() {
   return (
@@ -150,7 +142,7 @@ export default function QuoteComparison({ quotes }: { quotes: MyQuote[] }) {
                     {q.supplierName ?? 'Desk quote'}
                   </span>
                   <span className="mt-1 inline-block rounded-full border border-slate-700 px-2 py-0.5 text-[9px] font-semibold text-slate-300">
-                    {STATUS_LABEL[q.status] ?? q.status}
+                    {stageLabel(q.status)}
                   </span>
                 </th>
               ))}
@@ -254,7 +246,7 @@ export default function QuoteComparison({ quotes }: { quotes: MyQuote[] }) {
                     <button
                       type="button"
                       onClick={() => place(q)}
-                      disabled={!PLACEABLE.has(q.status) || busyToken !== null}
+                      disabled={!isPlaceable(q.status) || busyToken !== null}
                       className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-[11px] font-bold text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
                     >
                       {busyToken === q.token ? (
@@ -262,7 +254,7 @@ export default function QuoteComparison({ quotes }: { quotes: MyQuote[] }) {
                       ) : (
                         <ShoppingCart size={13} />
                       )}
-                      {PLACEABLE.has(q.status) ? 'Place order' : 'Not orderable'}
+                      {isPlaceable(q.status) ? 'Place order' : 'Not orderable'}
                     </button>
                     <Link
                       href={`/quotes/${q.token}`}

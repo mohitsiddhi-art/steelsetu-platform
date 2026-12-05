@@ -81,10 +81,22 @@ export default function RecipientActions({
   }
 
   if (alreadyDecided || state !== 'idle') {
+    // Honest about *why* it is closed — a won quote is closed because an order
+    // exists, not because the recipient asked for a revision.
     const label =
-      state === 'accepted' || status === 'accepted'
+      state === 'accepted'
         ? 'You accepted this quotation'
-        : 'You requested a revision';
+        : state === 'revision_requested'
+          ? 'You requested a revision'
+          : status === 'won'
+            ? 'An order is placed against this quotation'
+            : status === 'accepted'
+              ? 'You accepted this quotation'
+              : status === 'expired'
+                ? 'This quotation has expired'
+                : status === 'rejected'
+                  ? 'A revision was requested on this quotation'
+                  : 'This quotation is closed — ask the desk to re-issue it';
     return (
       <div className="rounded-2xl border border-emerald-800/60 bg-emerald-950/20 p-5">
         <div className="flex items-center gap-2 text-emerald-300">

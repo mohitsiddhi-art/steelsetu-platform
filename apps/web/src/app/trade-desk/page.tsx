@@ -1,6 +1,7 @@
 import Navbar from '@/components/layout/Navbar';
 import TradeDeskCrmClient from '@/components/crm/TradeDeskCrmClient';
 import QuoteBuilder from '@/components/crm/QuoteBuilder';
+import QuotePipeline from '@/components/crm/QuotePipeline';
 import OrderControl from '@/components/crm/OrderControl';
 import { connection } from 'next/server';
 import { redirect } from 'next/navigation';
@@ -8,6 +9,7 @@ import { getAllRfqs } from '@/services/rfqService';
 import { getStaffIdentity, isSignedIn } from '@/services/authService';
 import { getSuppliers } from '@/services/platformService';
 import { getStaffOrders } from '@/services/orderService';
+import { getStaffQuotes } from '@/services/quoteService';
 
 export const instant = false;
 
@@ -43,6 +45,9 @@ export default async function TradeDeskPage() {
 
   const orders = staff ? await getStaffOrders() : [];
 
+  // The quotation pipeline (Phase B): staff-only, and empty for anyone else.
+  const staffQuotes = staff ? await getStaffQuotes() : [];
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
       <Navbar />
@@ -51,6 +56,7 @@ export default async function TradeDeskPage() {
         {staff ? (
           <>
             <QuoteBuilder rfqs={initialRfqs} suppliers={suppliers} />
+            <QuotePipeline quotes={staffQuotes} />
             <OrderControl orders={orders} />
           </>
         ) : (

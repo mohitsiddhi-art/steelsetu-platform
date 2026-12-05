@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'crypto';
 import { supabase } from '@/lib/supabase';
 import { createSupabaseServerClient } from '@/lib/supabaseServer';
 import { getStaffIdentity } from '@/services/authService';
+import { STAFF_SETTABLE_STAGES, canStaffMove } from '@/lib/quoteStage';
 
 /**
  * Quotation data access — Module 2, Part A.
@@ -23,7 +24,12 @@ export type QuoteStatus =
   | 'accepted'
   | 'rejected'
   | 'expired'
-  | 'withdrawn';
+  | 'withdrawn'
+  // Phase B pipeline stages (migration 030). `won` is written only by
+  // `place_order_from_quote()`, once an order exists for the quote.
+  | 'rate_locked'
+  | 'negotiation'
+  | 'won';
 
 export interface QuoteLine {
   productId?: string | null;
@@ -358,4 +364,126 @@ export async function getMyQuotes(): Promise<MyQuote[]> {
     issuedAt: row.issued_at,
     items: itemsByQuote.get(row.id) ?? [],
   }));
+}
+
+/* ------------------------------------------------------------------ *
+ * Phase B — the desk's pipeline view
+ * ------------------------------------------------------------------ */
+
+/** A quote as listed on the staff pipeline (staff RLS decides visibility). */
+export interface StaffQuote {
+  id: string;
+  quoteRef: string;
+  token: string;
+  status: QuoteStatus;
+  buyerName: string | null;
+  buyerCompany: string | null;
+  supplierName: string | null;
+  rfqReference: string | null;
+  totalInr: number | null;
+  issuedAt: string;
+  validUntil: string | null;
+  updatedAt: string;
+}
+
+/** Every quote the signed-in staff member may see, newest first. */
+export async function getStaffQuotes(): Promise<StaffQuote[]> {
+  const client = await createSupabaseServerClient();
+
+  const { data, error } = await client
+    .from('quotes')
+    .select(
+      'id, quote_ref, token, status, buyer_name, buyer_company, supplier_name, rfq_reference, total_inr, issued_at, valid_until, updated_at'
+    )
+    .order('issued_at', { ascending: false })
+    .limit(200);
+
+  if (error) {
+    console.error('[quoteService] getStaffQuotes failed:', error.message);
+    return [];
+  }
+
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    quoteRef: row.quote_ref,
+    token: row.token,
+    status: row.status as QuoteStatus,
+    buyerName: row.buyer_name,
+    buyerCompany: row.buyer_company,
+    supplierName: row.supplier_name,
+    rfqReference: row.rfq_reference,
+    totalInr: row.total_inr,
+    issuedAt: row.issued_at,
+    validUntil: row.valid_until,
+    updatedAt: row.updated_at,
+  }));
+}
+
+export interface AdvanceStageResult {
+  ok: boolean;
+  error?: string;
+  status?: QuoteStatus;
+}
+
+/**
+ * Move a quote to another pipeline stage — staff only.
+ *
+ * Two independent refusals protect the price: the transition table in
+ * `lib/quoteStage.ts` (which mirrors migration 030) and the `quotes` staff
+ * UPDATE RLS policy, which drops the write for a non-staff session. This
+ * function touches `status` and pre-appends a desk note — never a rate, a
+ * line, or a total. `won` is rejected here on purpose: only
+ * `place_order_from_quote()` may set it, so won always means "an order exists".
+ */
+export async function advanceQuoteStage(input: {
+  quoteId: string;
+  to: QuoteStatus;
+  note?: string | null;
+}): Promise<AdvanceStageResult> {
+  const staff = await getStaffIdentity();
+  if (!staff) return { ok: false, error: 'not_staff' };
+
+  const to = input.to;
+  if (to === 'won') return { ok: false, error: 'won_is_earned' };
+  if (!STAFF_SETTABLE_STAGES.includes(to)) return { ok: false, error: 'bad_stage' };
+
+  const client = await createSupabaseServerClient();
+
+  const { data: current, error: readError } = await client
+    .from('quotes')
+    .select('id, status, notes')
+    .eq('id', input.quoteId)
+    .maybeSingle();
+
+  if (readError) {
+    console.error('[quoteService] advanceQuoteStage read failed:', readError.message);
+    return { ok: false, error: 'unavailable' };
+  }
+  if (!current) return { ok: false, error: 'not_found' };
+
+  const from = current.status as QuoteStatus;
+  if (!canStaffMove(from, to)) return { ok: false, error: 'illegal_transition', status: from };
+
+  const note = input.note?.trim();
+  if (note && note.length > 500) return { ok: false, error: 'note_too_long' };
+
+  const { data: updated, error: writeError } = await client
+    .from('quotes')
+    .update({
+      status: to,
+      notes: note ? `${`Desk: ${note}`}\n${current.notes ?? ''}`.trimEnd() : current.notes,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', input.quoteId)
+    .select('status')
+    .maybeSingle();
+
+  if (writeError) {
+    console.error('[quoteService] advanceQuoteStage write failed:', writeError.message);
+    return { ok: false, error: 'unavailable' };
+  }
+  // A staff RLS miss is not an error — it is an empty result. Fail closed.
+  if (!updated) return { ok: false, error: 'forbidden' };
+
+  return { ok: true, status: updated.status as QuoteStatus };
 }

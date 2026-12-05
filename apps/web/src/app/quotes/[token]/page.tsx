@@ -6,6 +6,7 @@ import SiteFooter from '@/components/layout/SiteFooter';
 import RecipientActions from '@/components/quotes/RecipientActions';
 import { getQuoteByToken } from '@/services/quoteService';
 import { formatInr } from '@/lib/format';
+import { stageLabel, stageTone } from '@/lib/quoteStage';
 import { FileText, Lock, MessageCircle, ShieldCheck } from 'lucide-react';
 
 /**
@@ -24,22 +25,6 @@ export const metadata: Metadata = {
   description: 'Private quotation issued by the Steelsetu trade desk.',
   robots: { index: false, follow: false },
 };
-
-const STATUS_LABEL: Record<string, string> = {
-  issued: 'Awaiting your decision',
-  viewed: 'Awaiting your decision',
-  accepted: 'Accepted',
-  rejected: 'Revision requested',
-  expired: 'Expired',
-  withdrawn: 'Withdrawn',
-};
-
-function statusTone(status: string): string {
-  if (status === 'accepted') return 'border-emerald-800 bg-emerald-950/60 text-emerald-300';
-  if (status === 'rejected') return 'border-amber-800 bg-amber-950/60 text-amber-300';
-  if (status === 'expired' || status === 'withdrawn') return 'border-slate-700 bg-slate-900 text-slate-400';
-  return 'border-blue-800 bg-blue-950/60 text-blue-300';
-}
 
 export default async function QuoteTokenPage({
   params,
@@ -88,8 +73,8 @@ export default async function QuoteTokenPage({
                 <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-blue-300">
                   <FileText size={14} /> Private quotation
                 </div>
-                <span className={`rounded-full border px-3 py-1 text-[11px] font-bold ${statusTone(quote.status)}`}>
-                  {STATUS_LABEL[quote.status] ?? quote.status}
+                <span className={`rounded-full border px-3 py-1 text-[11px] font-bold ${stageTone(quote.status)}`}>
+                  {stageLabel(quote.status)}
                 </span>
               </div>
 
@@ -173,7 +158,7 @@ export default async function QuoteTokenPage({
               token={token}
               quoteRef={quote.quote_ref}
               status={quote.status}
-              alreadyDecided={['accepted', 'rejected', 'expired', 'withdrawn'].includes(quote.status)}
+              alreadyDecided={['accepted', 'won', 'rejected', 'expired', 'withdrawn'].includes(quote.status)}
             />
 
             <div className="flex items-start gap-2 rounded-2xl border border-slate-800 bg-slate-950 p-4 text-[10px] leading-relaxed text-slate-500">
