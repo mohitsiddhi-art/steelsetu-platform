@@ -4,6 +4,7 @@ import {
   CatalogFilters,
   CatalogSort,
   CatalogStats,
+  ProductResearch,
   ProductSpecifications,
   SteelCategory,
   SteelCategoryMeta,
@@ -425,6 +426,23 @@ const MOCK_PRODUCTS: SteelProduct[] = [
 
 type ProductRow = Database['public']['Tables']['products']['Row'];
 
+/**
+ * `slug` and `research` arrive with migration 027, which is newer than the
+ * generated `Database` types — so they are declared here rather than by
+ * regenerating (that would sweep in unrelated churn). Delete this intersection
+ * the next time `types/supabase.ts` is regenerated.
+ */
+type ProductRowExt = ProductRow & {
+  slug?: string | null;
+  research?: Json | null;
+};
+
+/** Keeps only a plain object, so a malformed research cell cannot break a page. */
+function toResearch(value: Json | null | undefined): ProductResearch | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  return value as ProductResearch;
+}
+
 const num = (v: number | string | null | undefined, fallback = 0): number => {
   if (v === null || v === undefined || v === '') return fallback;
   const n = typeof v === 'number' ? v : parseFloat(v);
@@ -443,7 +461,7 @@ function toSpecs(value: Json | null): ProductSpecifications {
   return out;
 }
 
-function toProduct(row: ProductRow): SteelProduct {
+function toProduct(row: ProductRowExt): SteelProduct {
   const specs = toSpecs(row.specifications);
   const yieldStrength = specs.yield_strength_mpa;
 
@@ -476,6 +494,14 @@ function toProduct(row: ProductRow): SteelProduct {
     specifications: specs,
     stockUpdatedAt: row.stock_updated_at ?? undefined,
     brandId: row.brand_id ?? undefined,
+    slug: row.slug ?? undefined,
+    research: toResearch(row.research),
+    // A null price/stock is a real state for the master-catalogue items (the
+    // source publishes no rate), so it is flagged rather than flattened to 0.
+    rateOnRequest:
+      row.price_per_ton_inr === null || row.price_per_ton_inr === undefined,
+    stockOnRequest:
+      row.inventory_tons === null || row.inventory_tons === undefined,
     city: row.city ?? undefined,
     supplierName: row.supplier_name ?? undefined,
     colour: row.colour ?? undefined,
@@ -596,6 +622,29 @@ export async function getProductBySku(sku: string): Promise<SteelProduct | null>
     return toProduct(data);
   }
   return MOCK_PRODUCTS.find((p) => p.sku === sku) || null;
+}
+
+/**
+ * Resolves `/products/[id]` from a pretty slug (`gc-sheet`), a SKU
+ * (`PRD-001`) or the row id — all three in one query, so the UUID links that
+ * predate migration 027 keep working alongside the new slug URLs.
+ */
+export async function getProductBySlugOrId(term: string): Promise<SteelProduct | null> {
+  // PostgREST takes an unescaped filter string in `or=`, so the term is
+  // restricted to what a slug, SKU or UUID can legally contain instead of
+  // being interpolated blindly.
+  if (/^[A-Za-z0-9_-]{1,80}$/.test(term)) {
+    const { data, error } = await supabase
+      .from('products')
+      .select('*')
+      .or(`id.eq.${term},slug.eq.${term},sku.eq.${term}`)
+      .limit(1);
+
+    if (!error && data && data.length > 0) return toProduct(data[0]);
+  }
+  return (
+    MOCK_PRODUCTS.find((p) => p.id === term || p.sku === term || p.slug === term) || null
+  );
 }
 
 export async function getCategories(): Promise<SteelCategoryMeta[]> {

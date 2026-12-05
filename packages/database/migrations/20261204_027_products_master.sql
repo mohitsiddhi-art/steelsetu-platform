@@ -107,4 +107,10 @@ on conflict (id) do nothing;
 
 insert into public.schema_migrations (id) values ('20261204_027_products_master.sql') on conflict (id) do nothing;
 
+-- PRD-047 display-name spacing. Idempotent: guarded on the un-spaced form, and it
+-- runs after the inserts above so a fresh apply and a re-apply agree.
+update public.products
+   set name = regexp_replace(name, '^3D(?=[A-Z])', '3D ')
+ where sku = 'PRD-047' and name like '3D%' and name not like '3D %';
+
 commit;

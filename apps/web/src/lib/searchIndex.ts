@@ -117,7 +117,7 @@ export function buildSearchIndex(input: SearchIndexInput): SearchEntry[] {
       type: isAccessory ? 'accessory' : 'product',
       title: p.name,
       subtitle: productSubtitle(p, categoryLabels),
-      href: `/products/${p.id}`,
+      href: `/products/${p.slug ?? p.id}`,
       keywords: join(
         p.sku,
         p.category,

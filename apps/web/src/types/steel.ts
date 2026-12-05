@@ -26,6 +26,32 @@ export type CoatingStandard = 'AZ70' | 'AZ150' | '120GSM' | '275GSM' | '80GSM' |
 /** Free-form catalogue attributes, stored as JSONB on the `products` table. */
 export type ProductSpecifications = Record<string, string | number | boolean>;
 
+/**
+ * Structured reference block carried on `products.research` for the 50 items
+ * seeded from the master product catalogue. Reference-only: nothing here is a
+ * Steelsetu certification, and `rate_note` is what governs the displayed rate.
+ */
+export interface ProductResearch {
+  /** The master catalogue's own category text, before mapping to a SteelCategory. */
+  pdf_category?: string;
+  /** Where the item comes from, e.g. a mill or import source. */
+  origin_source?: string;
+  /** Demand / trend status recorded in the master catalogue. */
+  demand?: string;
+  /** Key specs, thickness and grades exactly as the source states them. */
+  specs_text?: string;
+  /** The trading units the source lists, before canonicalisation. */
+  uom_source?: string;
+  /** Seed status recorded against the row. */
+  seed_status?: string;
+  /** Provenance, e.g. "produ.pdf v1.0 (2026-11-22)". */
+  source?: string;
+  /** Rate wording that must accompany any figure, or its absence. */
+  rate_note?: string;
+  note?: string;
+  [key: string]: unknown;
+}
+
 export interface SteelProduct {
   id: string;
   sku: string;
@@ -63,6 +89,17 @@ export interface SteelProduct {
   // --- Platform layer (added 2026-10-21, migration 003) ---
   /** FK to the `brands` directory row. */
   brandId?: string;
+  /** URL slug (migration 027). Absent on the pre-2026-11-22 hand-seeded rows. */
+  slug?: string;
+  /** Structured reference block from the master product catalogue (migration 027). */
+  research?: ProductResearch;
+  /**
+   * True when the row carries no published rate — the master catalogue items
+   * have none, so the UI must say "rate on request" instead of printing ₹0.
+   */
+  rateOnRequest?: boolean;
+  /** True when no inventory figure is held, so the UI says "on request". */
+  stockOnRequest?: boolean;
   /** Dispatch city, e.g. "Jamshedpur" / "Howrah". */
   city?: string;
   /** The supplier behind this SKU, e.g. "Tata Steel — Jamshedpur Works". */

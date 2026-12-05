@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import Navbar from '@/components/layout/Navbar';
-import { getProductById, getProducts, CATEGORY_LABELS } from '@/services/catalogService';
+import { getProductBySlugOrId, getProducts, CATEGORY_LABELS } from '@/services/catalogService';
 import { SteelProduct } from '@/types/steel';
 import { formatInr, formatMm, formatSpecValue, formatTons, humanizeSpecKey } from '@/lib/format';
 import { dispatchUnit, unitLabel } from '@/lib/productDisplay';
@@ -24,7 +24,7 @@ export const instant = false;
 
 export async function generateMetadata({ params }: ProductDetailProps): Promise<Metadata> {
   const { id } = await params;
-  const product = await getProductById(id);
+  const product = await getProductBySlugOrId(id);
   if (!product) return { title: 'Product Not Found' };
 
   return {
@@ -32,12 +32,13 @@ export async function generateMetadata({ params }: ProductDetailProps): Promise<
     description:
       product.description ??
       `${product.name} — ${product.brand ?? ''} ${product.grade ?? ''}`.trim(),
+    alternates: { canonical: `/products/${product.slug ?? product.id}` },
   };
 }
 
 export default async function ProductDetailPage({ params }: ProductDetailProps) {
   const { id } = await params;
-  const product = await getProductById(id);
+  const product = await getProductBySlugOrId(id);
 
   if (!product) notFound();
 
@@ -51,6 +52,10 @@ export default async function ProductDetailPage({ params }: ProductDetailProps) 
   // The dispatch unit (`PCS`) is shown as its own spec cell — the rate, stock and
   // MOQ beside it are quoted in tonnes, so `unitLabel` drives those.
   const dispatch = dispatchUnit(product);
+  // The master-catalogue rows carry no published rate; a null price must read as
+  // "on request" rather than as ₹0.
+  const rateOnRequest = product.rateOnRequest || !product.pricePerTonInr;
+  const research = product.research;
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100">
@@ -149,6 +154,67 @@ export default async function ProductDetailPage({ params }: ProductDetailProps) 
               </section>
             )}
 
+            {/* Master-catalogue research & analysis — only the rows seeded in 027 carry it. */}
+            {research && (
+              <section>
+                <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-200">
+                  <ScrollText className="h-4 w-4 text-blue-400" />
+                  Catalogue research &amp; analysis
+                </h2>
+                <div className="overflow-hidden rounded-lg border border-slate-800">
+                  <table className="w-full text-left text-sm">
+                    <tbody className="divide-y divide-slate-800/60">
+                      <ResearchRow
+                        label="Category"
+                        value={research.pdf_category ?? categoryLabel}
+                      />
+                      <ResearchRow
+                        label="Origin &amp; demand"
+                        value={[research.origin_source, research.demand]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      />
+                      <ResearchRow
+                        label="Key specs / grades"
+                        value={research.specs_text ?? ''}
+                      />
+                      <ResearchRow
+                        label="IS / grade reference"
+                        value={product.grade ?? ''}
+                      />
+                      <ResearchRow
+                        label="HSN code"
+                        value={
+                          product.hsnCode
+                            ? `HSN ${product.hsnCode}`
+                            : 'Not stated in the master catalogue'
+                        }
+                      />
+                      <ResearchRow
+                        label="Trading unit"
+                        value={[product.uom, research.uom_source].filter(Boolean).join(' — ')}
+                      />
+                      <ResearchRow
+                        label="Rate"
+                        value={
+                          rateOnRequest
+                            ? 'On request — indicative, excludes GST and freight'
+                            : 'Indicative, excludes GST and freight'
+                        }
+                      />
+                    </tbody>
+                  </table>
+                </div>
+                <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+                  Reference data reproduced from the master product catalogue
+                  {research.source ? ` (${research.source})` : ''}. Steelsetu is an independent
+                  marketplace — this is a mill-reference note, not a certification, and not an
+                  authorisation or channel-partner claim. Specifications are confirmed against the
+                  mill test certificate before dispatch.
+                </p>
+              </section>
+            )}
+
             {/* Related */}
             {related.length > 0 && (
               <section>
@@ -171,15 +237,30 @@ export default async function ProductDetailPage({ params }: ProductDetailProps) 
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                   Ex-mill rate
                 </div>
-                <div className="mt-1 flex items-baseline gap-1.5">
-                  <span className="font-mono text-3xl font-bold text-white">
-                    {formatInr(product.pricePerTonInr)}
-                  </span>
-                  <span className="text-xs text-slate-500">/{unitLabel(product)}</span>
-                </div>
-                <p className="mt-1 text-[10px] leading-tight text-slate-500">
-                  * Approx. / Indicative ex-mill rates (exclusive of GST, freight, loading) — confirm before order.
-                </p>
+                {rateOnRequest ? (
+                  <>
+                    <div className="mt-1 font-mono text-2xl font-bold text-white">
+                      Rate on request
+                    </div>
+                    <p className="mt-1 text-[10px] leading-tight text-slate-500">
+                      Indicative, excludes GST and freight — no rate is published for this item yet.
+                      Post your specification and the desk will quote.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <div className="mt-1 flex items-baseline gap-1.5">
+                      <span className="font-mono text-3xl font-bold text-white">
+                        {formatInr(product.pricePerTonInr)}
+                      </span>
+                      <span className="text-xs text-slate-500">/{unitLabel(product)}</span>
+                    </div>
+                    <p className="mt-1 text-[10px] leading-tight text-slate-500">
+                      * Approx. / Indicative ex-mill rates (exclusive of GST, freight, loading) —
+                      confirm before order.
+                    </p>
+                  </>
+                )}
               </div>
 
               <div className="space-y-3 border-y border-slate-800 py-4">
@@ -189,13 +270,17 @@ export default async function ProductDetailPage({ params }: ProductDetailProps) 
                     Available stock
                   </span>
                   <span className="font-mono font-semibold text-emerald-400">
-                    {product.inventoryTons} {unitLabel(product)}
+                    {product.stockOnRequest
+                      ? 'On request'
+                      : `${product.inventoryTons} ${unitLabel(product)}`}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-slate-400">Minimum order</span>
                   <span className="font-mono font-semibold text-slate-200">
-                    {product.minimumOrderTons} {unitLabel(product)}
+                    {product.rateOnRequest
+                      ? 'On request'
+                      : `${product.minimumOrderTons} ${unitLabel(product)}`}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-xs">
@@ -233,6 +318,17 @@ function Badge({ icon, children }: { icon: React.ReactNode; children: React.Reac
   );
 }
 
+function ResearchRow({ label, value }: { label: string; value: string }) {
+  return (
+    <tr className="bg-slate-900/40">
+      <th scope="row" className="w-2/5 px-5 py-3 text-xs font-medium text-slate-400">
+        {label}
+      </th>
+      <td className="px-5 py-3 text-xs text-slate-200">{value || '—'}</td>
+    </tr>
+  );
+}
+
 function SpecCell({
   label,
   value,
@@ -257,7 +353,7 @@ function SpecCell({
 function RelatedCard({ product }: { product: SteelProduct }) {
   return (
     <Link
-      href={`/products/${product.id}`}
+      href={`/products/${product.slug ?? product.id}`}
       className="group rounded-lg border border-slate-800 bg-slate-900/40 p-4 transition-colors hover:border-blue-700/60"
     >
       <div className="truncate text-xs font-medium text-slate-200 group-hover:text-blue-300">

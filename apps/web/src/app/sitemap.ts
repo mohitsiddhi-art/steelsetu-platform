@@ -44,7 +44,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   ]);
 
   const productRoutes = products.map((p) => ({
-    url: `${SITE_URL}/products/${p.id}`,
+    url: `${SITE_URL}/products/${p.slug ?? p.id}`,
     lastModified: p.stockUpdatedAt ? new Date(p.stockUpdatedAt) : new Date(),
   }));
 
