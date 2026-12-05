@@ -31,6 +31,18 @@ export const CATEGORY_LABELS: Record<SteelCategory, string> = {
   TMT_BAR: 'TMT Bars',
   ANGLE_CHANNEL: 'Angles & Channels',
   ROOFING_ACCESSORY: 'Roofing Accessories & Fasteners',
+  PLATE: 'Plates (Chequered / SS / Aluminium)',
+  DAYLIGHT_SHEET: 'Daylight & Plastic Sheets',
+  INSULATED_PANEL: 'Insulated Panels (PUF / PIR)',
+  METAL_CRAFT: 'Metal Craft & Fabrication',
+  WIRE_ROD: 'Wire Rods & Binding Wire',
+  PIPE_TUBE: 'MS / GI Pipes & Tubes',
+  PEB_SYSTEMS: 'PEB & Mezzanine Systems',
+  SOLAR_STRUCTURE: 'Solar Mounting Structures',
+  HIGHWAY_SAFETY: 'Highway Safety Steel',
+  SCAFFOLDING: 'Scaffolding & Shuttering',
+  FENCING: 'Fencing & Wire Mesh',
+  PIG_IRON: 'Pig Iron & Billets',
 };
 
 const CATEGORY_ORDER: SteelCategory[] = [
@@ -43,6 +55,18 @@ const CATEGORY_ORDER: SteelCategory[] = [
   'TMT_BAR',
   'ANGLE_CHANNEL',
   'ROOFING_ACCESSORY',
+  'PLATE',
+  'DAYLIGHT_SHEET',
+  'INSULATED_PANEL',
+  'WIRE_ROD',
+  'PIPE_TUBE',
+  'PEB_SYSTEMS',
+  'SOLAR_STRUCTURE',
+  'HIGHWAY_SAFETY',
+  'SCAFFOLDING',
+  'FENCING',
+  'PIG_IRON',
+  'METAL_CRAFT',
 ];
 
 const MOCK_PRODUCTS: SteelProduct[] = [

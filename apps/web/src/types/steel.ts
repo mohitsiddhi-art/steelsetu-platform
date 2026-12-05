@@ -7,7 +7,19 @@ export type SteelCategory =
   | 'GALVALUME_COIL' // Bare Galvalume
   | 'TMT_BAR'        // Reinforcement bars
   | 'ANGLE_CHANNEL'  // Structural sections
-  | 'ROOFING_ACCESSORY'; // Roofing Accessories & Fasteners
+  | 'ROOFING_ACCESSORY' // Roofing Accessories & Fasteners
+  | 'PLATE'            // Chequered / stainless / aluminium plates
+  | 'DAYLIGHT_SHEET'   // FRP, polycarbonate & plastic daylight sheets
+  | 'INSULATED_PANEL'  // PUF / PIR insulated panels
+  | 'METAL_CRAFT'      // Decorative fabricated steel (jhaler, gates)
+  | 'WIRE_ROD'         // Wire rods & binding wire
+  | 'PIPE_TUBE'        // MS / GI pipes and tubes
+  | 'PEB_SYSTEMS'      // PEB, purlins, decking, LGSF, standing seam
+  | 'SOLAR_STRUCTURE'  // Solar mounting structures & torque tubes
+  | 'HIGHWAY_SAFETY'   // Crash barriers and highway safety steel
+  | 'SCAFFOLDING'      // Couplers, cuplock, props and shuttering
+  | 'FENCING'          // Welded mesh, chain link, barbed wire, gabions
+  | 'PIG_IRON';        // Pig iron and billets
 
 export type CoatingStandard = 'AZ70' | 'AZ150' | '120GSM' | '275GSM' | '80GSM' | 'NONE' | 'CUSTOM';
 
