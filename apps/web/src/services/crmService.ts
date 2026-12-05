@@ -32,7 +32,13 @@ import {
   loadCreditorsAgeingAction,
   loadReceivablesAgeingAction,
 } from '@/app/actions/ageingActions';
+import {
+  loadMarginByDocumentAction,
+  loadPurchaseRegisterAction,
+  loadSalesRegisterAction,
+} from '@/app/actions/registerActions';
 import type { AgeingViewRow } from '@/types/ageing';
+import type { MarginRow, PurchaseRegisterRow, SalesRegisterRow } from '@/types/register';
 import type {
   AdjustmentNoteInput,
   DeskReports,
@@ -237,6 +243,23 @@ export async function loadReceivablesAgeing(): Promise<AgeingViewRow[]> {
 /** Creditors — `v_creditors_ageing`, already FIFO-aged and bucketed. */
 export async function loadCreditorsAgeing(): Promise<AgeingViewRow[]> {
   return loadCreditorsAgeingAction();
+}
+
+/* ---- Phase D: registers + margin (read-only, straight from the Phase A views) */
+
+/** Sales register — `v_sales_register` (TAX_INVOICE / PROFORMA / CHALLAN). */
+export async function loadSalesRegister(): Promise<SalesRegisterRow[]> {
+  return loadSalesRegisterAction();
+}
+
+/** Purchase register — `v_purchase_register`. */
+export async function loadPurchaseRegister(): Promise<PurchaseRegisterRow[]> {
+  return loadPurchaseRegisterAction();
+}
+
+/** Gross margin per invoice — `v_margin_by_document`. Null margin stays null. */
+export async function loadMarginByDocument(): Promise<MarginRow[]> {
+  return loadMarginByDocumentAction();
 }
 
 /** Valuation, FIFO stock age, and the low-stock / slow-moving worklists. */

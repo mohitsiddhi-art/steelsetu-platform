@@ -31,6 +31,15 @@ import { nextDocumentStatuses, type DocumentStatus } from '@/lib/docStatus';
 import { buildAgeingFromView } from '@/lib/ageingMath';
 import type { AgeingViewRow, ReceivableAgeing } from '@/types/ageing';
 import {
+  COST_BASIS_LABEL,
+  PAYMENT_STATE_LABEL,
+  RECEIPT_STATE_LABEL,
+  SALES_DOC_TYPES,
+  type MarginRow,
+  type PurchaseRegisterRow,
+  type SalesRegisterRow,
+} from '@/types/register';
+import {
   EMPTY_CRM_SNAPSHOT,
   addCustomer,
   addStockItem,
@@ -43,6 +52,9 @@ import {
   loadPartyStatement,
   loadCreditorsAgeing,
   loadReceivablesAgeing,
+  loadMarginByDocument,
+  loadPurchaseRegister,
+  loadSalesRegister,
   loadReports,
   loadStockDepth,
   loadStockItem,
@@ -93,13 +105,14 @@ const ROLES = ['owner', 'accountant', 'staff', 'viewer'] as const;
  * voucher) are posted by `issueDocument` in that order.
  */
 
-type TabKey = 'pipeline' | 'khata' | 'documents' | 'stock' | 'ageing' | 'reports' | 'settings';
+type TabKey = 'pipeline' | 'khata' | 'documents' | 'stock' | 'registers' | 'ageing' | 'reports' | 'settings';
 
 const TABS: { key: TabKey; label: string; icon: typeof BookOpen }[] = [
   { key: 'pipeline', label: 'Pipeline', icon: ShoppingCart },
   { key: 'khata', label: 'Khata (udhaar)', icon: BookOpen },
   { key: 'documents', label: 'Documents', icon: ClipboardList },
   { key: 'stock', label: 'Stock', icon: Package },
+  { key: 'registers', label: 'Registers', icon: BadgeIndianRupee },
   { key: 'ageing', label: 'Ageing', icon: Clock },
   { key: 'reports', label: 'Reports', icon: BarChart3 },
   { key: 'settings', label: 'Settings', icon: Settings2 },
@@ -408,6 +421,7 @@ export default function TradeDeskCrmClient({ initialRfqs }: { initialRfqs: unkno
         />
       )}
 
+      {tab === 'registers' && <RegistersTab />}
       {tab === 'ageing' && <AgeingTab />}
       {tab === 'reports' && <ReportsTab />}
 
@@ -3076,6 +3090,388 @@ function AgeingTab() {
       <p className="text-[10px] leading-relaxed text-slate-500">
         Source: v_receivables_ageing / v_creditors_ageing (security_invoker) — each merchant sees only
         its own parties. Buckets are due-date based; opening balances and advances are never aged.
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Phase D — Sales & Purchase Register + Gross Margin.
+ *
+ * Reads `v_sales_register`, `v_purchase_register` and `v_margin_by_document`
+ * (all security_invoker, so RLS decides which merchant's rows come back) and
+ * renders them as-is. Notably it does NOT compute a margin: `margin_pct` is the
+ * view's own number, shown as "—" when null, with `lines_without_cost` beside it
+ * so a document costed on only some of its lines cannot read as a clean margin.
+ */
+type RegisterView = 'sales' | 'purchase' | 'margin';
+
+function RegistersTab() {
+  const [view, setView] = useState<RegisterView>('sales');
+  const [salesRows, setSalesRows] = useState<SalesRegisterRow[]>([]);
+  const [purchaseRows, setPurchaseRows] = useState<PurchaseRegisterRow[]>([]);
+  const [marginRows, setMarginRows] = useState<MarginRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [docType, setDocType] = useState<string>('TAX_INVOICE');
+  const [stateFilter, setStateFilter] = useState<string>('all');
+  const [query, setQuery] = useState('');
+  const [detail, setDetail] = useState<DocumentDetail | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        const [s, p, m] = await Promise.all([
+          loadSalesRegister(),
+          loadPurchaseRegister(),
+          loadMarginByDocument(),
+        ]);
+        if (!live) return;
+        setSalesRows(s);
+        setPurchaseRows(p);
+        setMarginRows(m);
+      } catch (e) {
+        if (live) setError(e instanceof Error ? e.message : 'Registers could not be loaded.');
+      } finally {
+        if (live) setLoading(false);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // The state vocabularies differ per view, so the filter resets on a switch
+  // rather than silently carrying a value that cannot match.
+  useEffect(() => {
+    setStateFilter('all');
+  }, [view]);
+
+  const matches = (docNumber: string, party: string | null | undefined) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    return `${docNumber} ${party ?? ''}`.toLowerCase().includes(q);
+  };
+
+  const sales = salesRows.filter(
+    (r) =>
+      r.docType === docType &&
+      (stateFilter === 'all' || r.receiptState === stateFilter) &&
+      matches(r.docNumber, r.partyName)
+  );
+  const purchases = purchaseRows.filter(
+    (r) =>
+      (stateFilter === 'all' || r.paymentState === stateFilter) &&
+      matches(r.docNumber, r.vendorName ?? r.vendorMillName)
+  );
+  const margins = marginRows.filter((r) => matches(r.docNumber, r.partyName));
+
+  const stateOptions: Record<string, string> =
+    view === 'sales' ? RECEIPT_STATE_LABEL : view === 'purchase' ? PAYMENT_STATE_LABEL : {};
+
+  async function openDoc(documentId: string) {
+    try {
+      setDetail(await loadDocument(documentId));
+    } catch {
+      setDetail(null);
+    }
+  }
+
+  const th = 'px-2 py-1.5 text-left text-[10px] font-semibold uppercase tracking-wide text-slate-500';
+  const td = 'px-2 py-1.5 text-[11px] text-slate-300';
+  const numCell = 'px-2 py-1.5 text-right font-mono text-[11px] text-slate-300';
+  const docBtn = 'font-mono text-[11px] text-blue-300 hover:text-blue-200 hover:underline';
+
+  const csvName =
+    view === 'sales'
+      ? 'steelsetu-sales-register'
+      : view === 'purchase'
+        ? 'steelsetu-purchase-register'
+        : 'steelsetu-margin-register';
+
+  function exportCsv() {
+    if (view === 'sales') {
+      downloadCsv(`${csvName}.csv`, [
+        ['Doc', 'Type', 'Date', 'Party', 'GSTIN', 'Qty', 'Taxable', 'Grand total', 'Received', 'Balance', 'State'],
+        ...sales.map((r) => [
+          r.docNumber, r.docType, r.docDate, r.partyName, r.partyGstin, r.qtyTotal,
+          r.taxableValue, r.grandTotalInr, r.receivedInr, r.balanceInr, r.receiptState,
+        ]),
+      ]);
+      return;
+    }
+    if (view === 'purchase') {
+      downloadCsv(`${csvName}.csv`, [
+        ['Doc', 'Date', 'Vendor', 'Mill', 'Qty', 'Grand total', 'Paid', 'Balance', 'State'],
+        ...purchases.map((r) => [
+          r.docNumber, r.docDate, r.vendorName, r.vendorMillName, r.qtyTotal,
+          r.grandTotalInr, r.paidInr, r.balanceInr, r.paymentState,
+        ]),
+      ]);
+      return;
+    }
+    downloadCsv(`${csvName}.csv`, [
+      ['Doc', 'Date', 'Party', 'Revenue', 'Est cost', 'Gross margin', 'Margin %', 'Lines', 'Lines without cost'],
+      ...margins.map((r) => [
+        r.docNumber, r.docDate, r.partyName, r.revenueInr, r.estCostInr,
+        r.grossMarginInr, r.marginPct === null ? '' : r.marginPct,
+        r.lineCount, r.linesWithoutCost,
+      ]),
+    ]);
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="ss-no-print flex flex-wrap items-end gap-3 rounded-2xl border border-slate-800 bg-slate-900/50 p-4">
+        <div className="inline-flex rounded-xl border border-slate-700 bg-black/40 p-1">
+          {(['sales', 'purchase', 'margin'] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => setView(v)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold capitalize transition-all ${
+                view === v ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              {v === 'margin' ? 'Gross margin' : v}
+            </button>
+          ))}
+        </div>
+
+        {view === 'sales' && (
+          <label className="text-[10px] text-slate-400">
+            Doc type
+            <select
+              value={docType}
+              onChange={(e) => setDocType(e.target.value)}
+              className="ml-2 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-200"
+            >
+              {SALES_DOC_TYPES.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        {view !== 'margin' && (
+          <label className="text-[10px] text-slate-400">
+            {view === 'sales' ? 'Receipt state' : 'Payment state'}
+            <select
+              value={stateFilter}
+              onChange={(e) => setStateFilter(e.target.value)}
+              className="ml-2 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-200"
+            >
+              <option value="all">All</option>
+              {Object.entries(stateOptions).map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        <label className="text-[10px] text-slate-400">
+          Search
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="doc no. or party"
+            className="ml-2 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-200"
+          />
+        </label>
+
+        <button
+          type="button"
+          onClick={exportCsv}
+          className="ml-auto inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-slate-200 hover:border-slate-500"
+        >
+          <Download className="h-3.5 w-3.5" /> CSV
+        </button>
+      </div>
+
+      {error && (
+        <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-200">
+          {error}
+        </p>
+      )}
+
+      {loading ? (
+        <p className="flex items-center gap-2 py-6 text-[11px] text-slate-400">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading registers…
+        </p>
+      ) : (
+        <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/50 p-2">
+          {view === 'sales' && (
+            <table className="w-full min-w-[52rem]">
+              <thead>
+                <tr>
+                  <th className={th}>Doc</th>
+                  <th className={th}>Date</th>
+                  <th className={th}>Party</th>
+                  <th className={`${th} text-right`}>Qty</th>
+                  <th className={`${th} text-right`}>Grand total</th>
+                  <th className={`${th} text-right`}>Received</th>
+                  <th className={`${th} text-right`}>Balance</th>
+                  <th className={th}>State</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/5">
+                {sales.length === 0 && (
+                  <tr>
+                    <td className={`${td} text-slate-500`} colSpan={8}>
+                      No {docType} documents in this register.
+                    </td>
+                  </tr>
+                )}
+                {sales.map((r) => (
+                  <tr key={r.documentId}>
+                    <td className={td}>
+                      <button type="button" className={docBtn} onClick={() => void openDoc(r.documentId)}>
+                        {r.docNumber}
+                      </button>
+                    </td>
+                    <td className={td}>{r.docDate}</td>
+                    <td className={td}>{r.partyName ?? '—'}</td>
+                    <td className={numCell}>{r.qtyTotal}</td>
+                    <td className={numCell}>{inr(r.grandTotalInr)}</td>
+                    <td className={numCell}>{inr(r.receivedInr)}</td>
+                    <td className={numCell}>{inr(r.balanceInr)}</td>
+                    <td className={td}>{RECEIPT_STATE_LABEL[r.receiptState] ?? r.receiptState}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+
+          {view === 'purchase' && (
+            <table className="w-full min-w-[52rem]">
+              <thead>
+                <tr>
+                  <th className={th}>Doc</th>
+                  <th className={th}>Date</th>
+                  <th className={th}>Vendor</th>
+                  <th className={`${th} text-right`}>Qty</th>
+                  <th className={`${th} text-right`}>Grand total</th>
+                  <th className={`${th} text-right`}>Paid</th>
+                  <th className={`${th} text-right`}>Balance</th>
+                  <th className={th}>State</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/5">
+                {purchases.length === 0 && (
+                  <tr>
+                    <td className={`${td} text-slate-500`} colSpan={8}>
+                      No purchase documents in this register.
+                    </td>
+                  </tr>
+                )}
+                {purchases.map((r) => (
+                  <tr key={r.documentId}>
+                    <td className={td}>
+                      <button type="button" className={docBtn} onClick={() => void openDoc(r.documentId)}>
+                        {r.docNumber}
+                      </button>
+                    </td>
+                    <td className={td}>{r.docDate}</td>
+                    <td className={td}>{r.vendorMillName ?? r.vendorName ?? '—'}</td>
+                    <td className={numCell}>{r.qtyTotal}</td>
+                    <td className={numCell}>{inr(r.grandTotalInr)}</td>
+                    <td className={numCell}>{inr(r.paidInr)}</td>
+                    <td className={numCell}>{inr(r.balanceInr)}</td>
+                    <td className={td}>{PAYMENT_STATE_LABEL[r.paymentState] ?? r.paymentState}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+
+          {view === 'margin' && (
+            <>
+              <table className="w-full min-w-[56rem]">
+                <thead>
+                  <tr>
+                    <th className={th}>Doc</th>
+                    <th className={th}>Date</th>
+                    <th className={th}>Party</th>
+                    <th className={`${th} text-right`}>Revenue</th>
+                    <th className={`${th} text-right`}>Est. cost</th>
+                    <th className={`${th} text-right`}>Gross margin</th>
+                    <th className={`${th} text-right`}>Margin %</th>
+                    <th className={`${th} text-right`}>Lines</th>
+                    <th className={`${th} text-right`}>No cost</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/5">
+                  {margins.length === 0 && (
+                    <tr>
+                      <td className={`${td} text-slate-500`} colSpan={9}>
+                        No invoiced documents yet.
+                      </td>
+                    </tr>
+                  )}
+                  {margins.map((r) => (
+                    <tr key={r.documentId}>
+                      <td className={td}>
+                        <button type="button" className={docBtn} onClick={() => void openDoc(r.documentId)}>
+                          {r.docNumber}
+                        </button>
+                      </td>
+                      <td className={td}>{r.docDate}</td>
+                      <td className={td}>{r.partyName ?? '—'}</td>
+                      <td className={numCell}>{inr(r.revenueInr)}</td>
+                      <td className={numCell}>{inr(r.estCostInr)}</td>
+                      <td className={numCell}>{inr(r.grossMarginInr)}</td>
+                      <td className={`${numCell} font-semibold ${r.marginPct === null ? 'text-slate-500' : 'text-white'}`}>
+                        {r.marginPct === null ? '—' : `${r.marginPct}%`}
+                      </td>
+                      <td className={numCell}>{r.lineCount}</td>
+                      <td className={`${numCell} ${r.linesWithoutCost > 0 ? 'text-amber-300' : ''}`}>
+                        {r.linesWithoutCost}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="mt-2 px-2 text-[10px] leading-relaxed text-slate-500">
+                Margin % is the view&apos;s own figure and shows <span className="text-slate-300">—</span> when no
+                line carries a cost basis — never 0%. &ldquo;No cost&rdquo; counts lines the cost basis could not
+                cover, so a partly-costed document is visible. Cost basis:{' '}
+                {COST_BASIS_LABEL['avg_cost']}.
+              </p>
+            </>
+          )}
+        </div>
+      )}
+
+      {detail && (
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-white">Document detail</h3>
+              <p className="mt-0.5 text-[10px] text-slate-500">
+                {detail.items.length} line{detail.items.length === 1 ? '' : 's'} · {detail.ledger.length} ledger
+                entr{detail.ledger.length === 1 ? 'y' : 'ies'} · credit notes {inr(detail.creditNotesInr)} ·
+                debit notes {inr(detail.debitNotesInr)} · {detail.received ? 'received into stock' : 'not received'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDetail(null)}
+              className="text-[10px] text-slate-400 hover:text-white"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+
+      <p className="text-[10px] leading-relaxed text-slate-500">
+        Source: v_sales_register / v_purchase_register / v_margin_by_document (security_invoker) — each merchant
+        sees only its own documents. Nothing on this tab is recomputed in the browser.
       </p>
     </div>
   );
