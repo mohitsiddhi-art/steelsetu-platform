@@ -11,6 +11,49 @@ import {
   ADMIN_SESSION_COOKIE,
   verifyAdminSession,
 } from '@/lib/adminSession';
+import {
+  BRAND_SLUGS,
+  PRODUCT_IDS,
+  PRODUCT_SKUS,
+  PRODUCT_SLUGS,
+} from '@/generated/slugManifest';
+
+/**
+ * Is this a single-segment `/products/<x>` or `/brands/<x>` path whose segment
+ * matches no catalogue row?
+ *
+ * This guard has to live in the proxy rather than in the page: `cacheComponents`
+ * commits the route's partially-prerendered shell — already carrying a 200 —
+ * before the page's `notFound()` can run, so an unknown slug would otherwise
+ * answer 200 with an empty shell. `generateMetadata` and `dynamic` were both
+ * tried and do not work here (see STATUS.md).
+ *
+ * Every set is checked for emptiness first: the manifest is written fail-open, so
+ * a build that could not read the catalogue must disable the guard entirely
+ * instead of rejecting everything.
+ */
+function isUnknownSlugPath(pathname: string): boolean {
+  const match = /^\/(products|brands)\/([^/]+)\/?$/.exec(pathname);
+  if (!match) return false;
+
+  const [, section, segment] = match;
+
+  if (section === 'brands') {
+    if (BRAND_SLUGS.size === 0) return false;
+    return !BRAND_SLUGS.has(segment.toLowerCase());
+  }
+
+  if (PRODUCT_IDS.size === 0 && PRODUCT_SLUGS.size === 0 && PRODUCT_SKUS.size === 0) {
+    return false;
+  }
+  // A product resolves by exact id (UUIDs and `prd-*`), by slug (lowercase) or by
+  // SKU (the catalogue spells those in uppercase).
+  return !(
+    PRODUCT_IDS.has(segment) ||
+    PRODUCT_SLUGS.has(segment.toLowerCase()) ||
+    PRODUCT_SKUS.has(segment.toUpperCase())
+  );
+}
 
 /** Where an unauthenticated admin/staff visitor is sent. */
 const ADMIN_LOGIN_PATH = '/admin/login';
@@ -160,6 +203,12 @@ function applyPendingCookies(
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
 
+  // Unknown catalogue slugs are settled before anything else, so the guard also
+  // applies to paths that would otherwise fall through to `NextResponse.next()`.
+  if (isUnknownSlugPath(pathname)) {
+    return NextResponse.rewrite(new URL('/_not-found', request.url));
+  }
+
   const isRfqApi = pathname === '/api/rfq';
   // `/api/rfq` accepts POST from the public RFQ form — only guard the read.
   const isRfqApiRead =
@@ -274,5 +323,10 @@ export const config = {
     // reachable (the proxy excludes it) so unauthenticated visitors can sign in.
     '/admin/:path*',
     '/staff/:path*',
+    // The catalogue's dynamic-param routes. The proxy answers an unknown slug
+    // with a 404 before the route renders (see `isUnknownSlugPath`); known
+    // slugs fall through untouched.
+    '/products/:path*',
+    '/brands/:path*',
   ],
 };
