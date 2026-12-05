@@ -524,14 +524,46 @@ function toProduct(row: ProductRowExt): SteelProduct {
   };
 }
 
+const SEARCH_SYNONYMS: Record<string, string[]> = {
+  // What buyers actually type versus what the catalogue spells out.
+  gc: ['galvanized corrugated', 'galvanised corrugated', 'g.c.'],
+  gi: ['galvanized', 'galvanised'],
+  gp: ['galvanized plain', 'galvanised plain', 'g.p.'],
+  ppgl: ['pre-painted', 'pre painted', 'galvalume'],
+  ppgi: ['pre-painted', 'pre painted', 'galvanized'],
+  gl: ['galvalume'],
+  tmt: ['tmt', 'reinforcement'],
+  ms: ['mild steel'],
+  cr: ['cold rolled'],
+  hr: ['hot rolled'],
+  ss: ['stainless'],
+  gsm: ['gsm', 'zinc'],
+};
+
 function comparator(sort: CatalogSort | undefined) {
+  // Rate-on-request rows carry no price. Treated as ₹0 they would float to the
+  // top of "Rate: Low → High" and read as free, so they always sort last and
+  // fall back to name order among themselves.
+  const byRate = (dir: 1 | -1) => (a: SteelProduct, b: SteelProduct) => {
+    const aPriced = a.pricePerTonInr > 0;
+    const bPriced = b.pricePerTonInr > 0;
+    if (aPriced !== bPriced) return aPriced ? -1 : 1;
+    if (!aPriced) return a.name.localeCompare(b.name);
+    return (a.pricePerTonInr - b.pricePerTonInr) * dir;
+  };
+
   switch (sort) {
     case 'price_asc':
-      return (a: SteelProduct, b: SteelProduct) => a.pricePerTonInr - b.pricePerTonInr;
+      return byRate(1);
     case 'price_desc':
-      return (a: SteelProduct, b: SteelProduct) => b.pricePerTonInr - a.pricePerTonInr;
+      return byRate(-1);
     case 'stock_desc':
-      return (a: SteelProduct, b: SteelProduct) => b.inventoryTons - a.inventoryTons;
+      return (a: SteelProduct, b: SteelProduct) => {
+        const aHeld = !a.stockOnRequest;
+        const bHeld = !b.stockOnRequest;
+        if (aHeld !== bHeld) return aHeld ? -1 : 1;
+        return b.inventoryTons - a.inventoryTons;
+      };
     case 'name_asc':
       return (a: SteelProduct, b: SteelProduct) => a.name.localeCompare(b.name);
     default:
@@ -583,12 +615,28 @@ export async function getProducts(filters: CatalogFilters = {}): Promise<SteelPr
     if (filters.search?.trim()) {
       const terms = filters.search.trim().toLowerCase().split(/\s+/).filter(Boolean);
       const matchesAll = terms.every((term) => {
-        const matchName = p.name.toLowerCase().includes(term);
-        const matchSku = p.sku.toLowerCase().includes(term);
-        const matchBrand = (p.brand ?? '').toLowerCase().includes(term);
-        const matchCategory = p.category.toLowerCase().includes(term);
-        const matchGrade = (p.grade ?? '').toLowerCase().includes(term);
-        return matchName || matchSku || matchBrand || matchCategory || matchGrade;
+        // One haystack: the row's own fields plus the master-catalogue research
+        // text and the slug, so a search for "galvanized" or "solar" reaches the
+        // 027 rows whose names alone do not carry every keyword.
+        const hay = [
+          p.name,
+          p.sku,
+          p.brand ?? '',
+          p.category,
+          p.grade ?? '',
+          p.slug ?? '',
+          p.description ?? '',
+          typeof p.research?.specs_text === 'string' ? p.research.specs_text : '',
+          typeof p.research?.pdf_category === 'string' ? p.research.pdf_category : '',
+          typeof p.research?.origin_source === 'string' ? p.research.origin_source : '',
+        ]
+          .join(' ')
+          .toLowerCase();
+
+        if (hay.includes(term)) return true;
+        // Buyers type trade abbreviations (GC sheet, GI, PPGL, TMT); expand the
+        // common ones rather than missing the match.
+        return (SEARCH_SYNONYMS[term] ?? []).some((alt) => hay.includes(alt));
       });
       if (!matchesAll) return false;
     }
@@ -719,6 +767,10 @@ export async function getCatalogFacets(): Promise<CatalogFacets> {
   // is the plain number so 0.4 reads "0.4 mm" and 50 reads "50 mm".
   const thicknessCounts = new Map<string, number>();
   for (const p of all) {
+    // The master-catalogue rows carry no single thickness (the source states a
+    // range), so `String(undefined)` would otherwise invent a "0 mm" bucket
+    // holding 50 items. Absent means absent.
+    if (!p.thicknessMm) continue;
     const value = String(p.thicknessMm);
     thicknessCounts.set(value, (thicknessCounts.get(value) ?? 0) + 1);
   }

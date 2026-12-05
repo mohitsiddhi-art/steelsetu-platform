@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { connection } from 'next/server';
 import { notFound } from 'next/navigation';
 import Navbar from '@/components/layout/Navbar';
 import { getProductBySlugOrId, getProducts, CATEGORY_LABELS } from '@/services/catalogService';
@@ -21,11 +22,21 @@ interface ProductDetailProps {
  * misleading by the time the page is served.
  */
 export const instant = false;
+// NOTE: `export const dynamic = 'force-dynamic'` is NOT an option here — Next 16
+// rejects it ("not compatible with nextConfig.cacheComponents"). See the Phase E
+// notes in STATUS.md for how an unknown `/products/<x>` is handled instead.
 
 export async function generateMetadata({ params }: ProductDetailProps): Promise<Metadata> {
   const { id } = await params;
+  // `connection()` opts this out of the prerendered shell so `notFound()` can
+  // still set the status: with `cacheComponents` on, a shell that is already
+  // committed would otherwise answer an unknown id with 200 instead of 404.
+  await connection();
   const product = await getProductBySlugOrId(id);
-  if (!product) return { title: 'Product Not Found' };
+  // Raise the 404 here rather than just returning a title: with cacheComponents
+  // the shell would otherwise already carry a 200 by the time the page body
+  // calls notFound(), and the status could no longer be corrected.
+  if (!product) notFound();
 
   return {
     title: product.name,
@@ -38,6 +49,7 @@ export async function generateMetadata({ params }: ProductDetailProps): Promise<
 
 export default async function ProductDetailPage({ params }: ProductDetailProps) {
   const { id } = await params;
+  await connection();
   const product = await getProductBySlugOrId(id);
 
   if (!product) notFound();

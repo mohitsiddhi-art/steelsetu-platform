@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { connection } from 'next/server';
 import { notFound } from 'next/navigation';
 import Navbar from '@/components/layout/Navbar';
 import SiteFooter from '@/components/layout/SiteFooter';
@@ -18,11 +19,17 @@ interface BrandDetailProps {
  * prerendered at build time — a baked-in snapshot would drift from the table.
  */
 export const instant = false;
+// `export const dynamic` is rejected alongside `cacheComponents` — see app/products/[id]/page.tsx.
 
 export async function generateMetadata({ params }: BrandDetailProps): Promise<Metadata> {
   const { slug } = await params;
+  // Same reason as the product page: a committed PPR shell would answer an
+  // unknown slug with 200, so force the render to resolve before replying.
+  await connection();
   const brand = await getBrandBySlug(slug);
-  if (!brand) return { title: 'Brand Not Found' };
+  // See the product page: raise the 404 during metadata so the status is still
+  // settable under cacheComponents.
+  if (!brand) notFound();
 
   const research = brand.research;
   const segments = research?.segments ?? brand.productLines;
@@ -47,6 +54,7 @@ export async function generateMetadata({ params }: BrandDetailProps): Promise<Me
  */
 export default async function BrandDetailPage({ params }: BrandDetailProps) {
   const { slug } = await params;
+  await connection();
   const brand = await getBrandBySlug(slug);
   if (!brand) notFound();
 

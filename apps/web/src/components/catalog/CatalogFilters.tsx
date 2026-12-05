@@ -268,7 +268,11 @@ export default function CatalogFilters({
           aria-live="polite"
         >
           <span className="font-mono font-semibold text-white">{resultCount}</span>{' '}
-          {resultCount === 1 ? 'product' : 'products'} listed
+          {totalCount !== resultCount
+            ? `of ${totalCount} products listed`
+            : resultCount === 1
+              ? 'product listed'
+              : 'products listed'}
         </p>
       </div>
     </div>
