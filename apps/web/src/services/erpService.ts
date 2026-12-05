@@ -10,6 +10,7 @@ import {
   type ReportDocRow,
   type ReportLedgerRow,
 } from '@/lib/reportMath';
+import type { AgeingViewRow } from '@/types/ageing';
 import {
   SLOW_MOVING_DAYS,
   buildStockDepth,
@@ -2084,7 +2085,8 @@ export async function getReports(input?: { from?: string | null; to?: string | n
   const asOf = new Date().toISOString().slice(0, 10);
   const client = await createSupabaseServerClient();
 
-  const [{ data: docRows }, { data: ledgerRows }, { data: customerRows }] = await Promise.all([
+  const [{ data: docRows }, { data: ledgerRows }, { data: customerRows }, { data: ageingRows }] =
+    await Promise.all([
     client
       .from('erp_documents')
       .select('*')
@@ -2095,12 +2097,19 @@ export async function getReports(input?: { from?: string | null; to?: string | n
     // period filter is applied in the pure builders.
     client.from('ledger_entries').select('*').order('created_at', { ascending: true }),
     client.from('erp_customers').select('id, name, credit_limit_inr, opening_balance_inr'),
+    // Phase D0 — ageing is read from the view, never re-derived here. The view
+    // buckets by due date and splits opening/advance out, and it applies the
+    // caller's own RLS (security_invoker = true).
+    client
+      .from('v_receivables_ageing' as never)
+      .select('party_id, party_name, party_company, kind, bucket, amount_inr, age_days'),
   ]);
 
   return buildReports({
     docs: (docRows ?? []) as ReportDocRow[],
     ledger: (ledgerRows ?? []) as ReportLedgerRow[],
     customers: (customerRows ?? []) as ReportCustomerRow[],
+    ageingRows: (ageingRows ?? []) as unknown as AgeingViewRow[],
     period,
     asOf,
   });

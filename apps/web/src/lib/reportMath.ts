@@ -12,6 +12,11 @@
  * way to age a khata that stores balances rather than per-invoice allocations.
  */
 
+import { buildAgeingFromView } from '@/lib/ageingMath';
+import type { AgeingRow, AgeingViewRow, ReceivableAgeing } from '@/types/ageing';
+
+export type { AgeingRow, ReceivableAgeing };
+
 const num = (v: string | number | null | undefined) => {
   const n = typeof v === 'number' ? v : parseFloat(v ?? '');
   return Number.isFinite(n) ? n : 0;
@@ -117,24 +122,7 @@ export interface Daybook {
   totalCreditInr: number;
 }
 
-export interface AgeingRow {
-  partyId: string;
-  partyName: string;
-  buckets: number[];
-  totalInr: number;
-}
-
-export interface ReceivableAgeing {
-  asOf: string;
-  bucketLabels: string[];
-  rows: AgeingRow[];
-  totals: number[];
-  grandTotalInr: number;
-  /** Unsettled receipts sitting as an advance — excluded from the buckets. */
-  advancesInr: number;
-  notes: string[];
-}
-
+/** One party's credit position against the limit on their khata. */
 export interface CreditLimitRow {
   partyId: string;
   partyName: string;
@@ -150,13 +138,6 @@ export interface DeskReports {
   ageing: ReceivableAgeing;
   creditLimits: CreditLimitRow[];
 }
-
-export const AGEING_BUCKETS = [
-  { label: '0–30 days', maxDays: 30 },
-  { label: '31–60 days', maxDays: 60 },
-  { label: '61–90 days', maxDays: 90 },
-  { label: '90+ days', maxDays: Number.POSITIVE_INFINITY },
-] as const;
 
 /**
  * The ledger account a customer's balance lives on. Every party-balance read
@@ -279,92 +260,14 @@ export function buildDaybook(ledger: ReportLedgerRow[], period: { from: string; 
   return { from: period.from, to: period.to, rows, totalDebitInr: totalDebit, totalCreditInr: totalCredit };
 }
 
-/* ---- receivable ageing (FIFO settlement) --------------------------------- */
-
-export interface AgeingResult extends ReceivableAgeing {
-  /** Party id → unsettled credit, for callers that want the detail. */
-  advancesByParty: Record<string, number>;
-}
-
-export function buildAgeing(
-  ledger: ReportLedgerRow[],
-  customers: ReportCustomerRow[],
-  asOf: string
-): AgeingResult {
-  const customerIds = new Set(customers.map((c) => c.id));
-  const openByParty = new Map<string, { entryDate: string; amount: number }[]>();
-  const advancesByParty = new Map<string, number>();
-
-  // `ledger` arrives in posting order (created_at ascending), which is the order
-  // a receipt actually settles against.
-  for (const l of ledger) {
-    const partyId = l.party_id ?? null;
-    if (!partyId || !customerIds.has(partyId)) continue;
-    // Only the party's own control-account rows move its balance. A SALES
-    // voucher posts debit-customer / credit-sales, and a RECEIPT posts
-    // debit-cash / credit-customer — so counting the cash leg as an open
-    // invoice would inflate the age. Receivables live on `customer`.
-    if (l.account_type !== RECEIVABLE_ACCOUNT) continue;
-    const debit = num(l.debit_inr);
-    const credit = num(l.credit_inr);
-    const open = openByParty.get(partyId) ?? [];
-
-    if (debit > 0.004) {
-      open.push({ entryDate: l.entry_date, amount: debit });
-    } else if (credit > 0) {
-      let left = credit;
-      while (left > 0.004 && open.length > 0) {
-        const first = open[0];
-        const used = Math.min(first.amount, left);
-        first.amount = round2(first.amount - used);
-        left = round2(left - used);
-        if (first.amount <= 0.004) open.shift();
-      }
-      if (left > 0.004) advancesByParty.set(partyId, round2((advancesByParty.get(partyId) ?? 0) + left));
-    }
-    openByParty.set(partyId, open);
-  }
-
-  const asOfMs = Date.parse(`${asOf}T00:00:00Z`);
-  const rows: AgeingRow[] = [];
-  const totals = AGEING_BUCKETS.map(() => 0);
-
-  for (const c of customers) {
-    const open = openByParty.get(c.id) ?? [];
-    if (open.length === 0) continue;
-    const buckets = AGEING_BUCKETS.map(() => 0);
-    for (const o of open) {
-      const ageDays = Math.max(0, Math.floor((asOfMs - Date.parse(`${o.entryDate}T00:00:00Z`)) / 86_400_000));
-      const found = AGEING_BUCKETS.findIndex((b) => ageDays <= b.maxDays);
-      const i = found === -1 ? AGEING_BUCKETS.length - 1 : found;
-      buckets[i] = round2(buckets[i] + o.amount);
-      totals[i] = round2(totals[i] + o.amount);
-    }
-    rows.push({
-      partyId: c.id,
-      partyName: c.name ?? 'Party',
-      buckets,
-      totalInr: round2(buckets.reduce((s, b) => s + b, 0)),
-    });
-  }
-  rows.sort((a, b) => b.totalInr - a.totalInr);
-
-  return {
-    asOf,
-    bucketLabels: AGEING_BUCKETS.map((b) => b.label),
-    rows,
-    totals,
-    grandTotalInr: round2(totals.reduce((s, t) => s + t, 0)),
-    advancesInr: round2([...advancesByParty.values()].reduce((s, v) => s + v, 0)),
-    notes: [
-      'Ageing is as of today and ignores the period — a 100-day-old balance is 100 days old either way.',
-      'Receipts are settled against the oldest invoice first (FIFO by posting order).',
-      'Only the customer account is aged, so the cash/sales legs of a voucher never count as an invoice.',
-      'Opening balances and any advance (unsettled credit) are excluded, because neither carries an age here.',
-    ],
-    advancesByParty: Object.fromEntries(advancesByParty),
-  };
-}
+/* ---- receivable ageing ---------------------------------------------------
+ * RETIRED (Phase D0). The FIFO ageing used to live here and bucketed by
+ * `entry_date`, excluded opening balances and ignored due dates — a second rule
+ * that could disagree with `v_receivables_ageing`. Ageing now has exactly one
+ * authority: the SQL views, mapped by `buildAgeingFromView()` in
+ * `@/lib/ageingMath`. `buildCreditLimits`, `buildGstSummary` and `buildDaybook`
+ * below are NOT duplicated by the views and stay here.
+ * ------------------------------------------------------------------------- */
 
 /* ---- credit-limit report ------------------------------------------------- */
 
@@ -409,17 +312,17 @@ export function buildReports(input: {
   docs: ReportDocRow[];
   ledger: ReportLedgerRow[];
   customers: ReportCustomerRow[];
+  /** Rows straight from `v_receivables_ageing` — the single ageing authority. */
+  ageingRows: AgeingViewRow[];
   period: { from: string; to: string };
   asOf: string;
 }): DeskReports {
-  const { docs, ledger, customers, period, asOf } = input;
-  const ageing = buildAgeing(ledger, customers, asOf);
-  const { advancesByParty: _advances, ...ageingPublic } = ageing;
+  const { docs, ledger, customers, ageingRows, period, asOf } = input;
   return {
     period,
     gst: buildGstSummary(docs, ledger, period),
     daybook: buildDaybook(ledger, period),
-    ageing: ageingPublic,
+    ageing: buildAgeingFromView(ageingRows, asOf),
     creditLimits: buildCreditLimits(ledger, customers),
   };
 }

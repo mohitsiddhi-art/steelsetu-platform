@@ -28,6 +28,11 @@ import {
   updateMemberRoleAction,
   updateMerchantSettingsAction,
 } from '@/app/actions/erpActions';
+import {
+  loadCreditorsAgeingAction,
+  loadReceivablesAgeingAction,
+} from '@/app/actions/ageingActions';
+import type { AgeingViewRow } from '@/types/ageing';
 import type {
   AdjustmentNoteInput,
   DeskReports,
@@ -220,6 +225,18 @@ export async function receivePurchaseOrder(
 /** GST summary, daybook, receivable ageing and the credit-limit report. */
 export async function loadReports(input?: { from?: string | null; to?: string | null }): Promise<DeskReports> {
   return loadReportsAction(input);
+}
+
+/* ---- Phase E: ageing (read-only, straight from the Phase A views) --------- */
+
+/** Debtors — `v_receivables_ageing`, already FIFO-aged and bucketed. */
+export async function loadReceivablesAgeing(): Promise<AgeingViewRow[]> {
+  return loadReceivablesAgeingAction();
+}
+
+/** Creditors — `v_creditors_ageing`, already FIFO-aged and bucketed. */
+export async function loadCreditorsAgeing(): Promise<AgeingViewRow[]> {
+  return loadCreditorsAgeingAction();
 }
 
 /** Valuation, FIFO stock age, and the low-stock / slow-moving worklists. */

@@ -9,6 +9,7 @@ import {
   Building2,
   CheckCircle2,
   ClipboardList,
+  Clock,
   Download,
   FileText,
   Loader2,
@@ -27,6 +28,8 @@ import {
 } from 'lucide-react';
 import { buildWhatsAppUrl, getMoneyConfirmWhatsAppUrl, getWhatsAppNumber } from '@/lib/whatsapp';
 import { nextDocumentStatuses, type DocumentStatus } from '@/lib/docStatus';
+import { buildAgeingFromView } from '@/lib/ageingMath';
+import type { AgeingViewRow, ReceivableAgeing } from '@/types/ageing';
 import {
   EMPTY_CRM_SNAPSHOT,
   addCustomer,
@@ -38,6 +41,8 @@ import {
   loadDocument,
   loadMembers,
   loadPartyStatement,
+  loadCreditorsAgeing,
+  loadReceivablesAgeing,
   loadReports,
   loadStockDepth,
   loadStockItem,
@@ -88,13 +93,14 @@ const ROLES = ['owner', 'accountant', 'staff', 'viewer'] as const;
  * voucher) are posted by `issueDocument` in that order.
  */
 
-type TabKey = 'pipeline' | 'khata' | 'documents' | 'stock' | 'reports' | 'settings';
+type TabKey = 'pipeline' | 'khata' | 'documents' | 'stock' | 'ageing' | 'reports' | 'settings';
 
 const TABS: { key: TabKey; label: string; icon: typeof BookOpen }[] = [
   { key: 'pipeline', label: 'Pipeline', icon: ShoppingCart },
   { key: 'khata', label: 'Khata (udhaar)', icon: BookOpen },
   { key: 'documents', label: 'Documents', icon: ClipboardList },
   { key: 'stock', label: 'Stock', icon: Package },
+  { key: 'ageing', label: 'Ageing', icon: Clock },
   { key: 'reports', label: 'Reports', icon: BarChart3 },
   { key: 'settings', label: 'Settings', icon: Settings2 },
 ];
@@ -402,6 +408,7 @@ export default function TradeDeskCrmClient({ initialRfqs }: { initialRfqs: unkno
         />
       )}
 
+      {tab === 'ageing' && <AgeingTab />}
       {tab === 'reports' && <ReportsTab />}
 
       {tab === 'settings' && (
@@ -2871,6 +2878,206 @@ function ReportSection({
       </div>
       <div className="mt-3">{children}</div>
     </section>
+  );
+}
+
+/**
+ * One side of the ageing screen (debtors or creditors).
+ *
+ * The buckets come from the view's own `bucket` column — this component never
+ * recomputes an age. Opening balances and advances are shown as their own totals
+ * underneath the table so they can never be misread as an overdue amount.
+ */
+function AgeingCard({
+  title,
+  blurb,
+  summary,
+  advanceLabel,
+  onSelectParty,
+}: {
+  title: string;
+  blurb: string;
+  summary: ReceivableAgeing;
+  advanceLabel: string;
+  onSelectParty: (partyId: string) => void;
+}) {
+  const th = 'px-2 py-1.5 text-left text-[10px] font-semibold uppercase tracking-wide text-slate-500';
+  const numCell = 'px-2 py-1.5 text-right font-mono text-[11px] text-slate-300';
+
+  return (
+    <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4">
+      <h3 className="text-sm font-bold text-white">{title}</h3>
+      <p className="mt-0.5 text-[10px] leading-relaxed text-slate-500">{blurb}</p>
+
+      {summary.rows.length === 0 ? (
+        <p className="py-5 text-center text-[11px] text-slate-500">Nothing outstanding.</p>
+      ) : (
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full min-w-[34rem]">
+            <thead>
+              <tr>
+                <th className={th}>Party</th>
+                {summary.bucketLabels.map((b) => (
+                  <th key={b} className={`${th} text-right`}>
+                    {b}
+                  </th>
+                ))}
+                <th className={`${th} text-right`}>Total</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/5">
+              {summary.rows.map((r) => (
+                <tr key={r.partyId}>
+                  <td className="px-2 py-1.5 text-[11px] text-slate-300">
+                    <button
+                      type="button"
+                      onClick={() => onSelectParty(r.partyId)}
+                      className="hover:text-white hover:underline"
+                    >
+                      {r.partyName}
+                    </button>
+                  </td>
+                  {r.buckets.map((b, i) => (
+                    <td key={i} className={numCell}>
+                      {b ? inr(b) : '—'}
+                    </td>
+                  ))}
+                  <td className={`${numCell} font-semibold text-slate-200`}>{inr(r.totalInr)}</td>
+                </tr>
+              ))}
+              <tr className="border-t border-white/10">
+                <td className={`${th} text-slate-300`}>Total</td>
+                {summary.totals.map((t, i) => (
+                  <td key={i} className={`${numCell} font-semibold text-slate-200`}>
+                    {inr(t)}
+                  </td>
+                ))}
+                <td className={`${numCell} font-bold text-white`}>{inr(summary.grandTotalInr)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+        <p className="rounded-xl border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-[10px] text-amber-200/90">
+          Opening balances (not aged): {inr(summary.openingInr)}
+        </p>
+        <p className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-[10px] text-emerald-200/90">
+          {advanceLabel} (not aged): {inr(summary.advancesInr)}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Phase E — Debtors & Creditors ageing.
+ *
+ * Reads `v_receivables_ageing` and `v_creditors_ageing` (both security_invoker,
+ * so each merchant sees only its own parties) and renders the four fixed
+ * buckets in due-date order with opening and advance kept out of them. There is
+ * no ageing maths in this component: `buildAgeingFromView` only groups the rows
+ * the view returned, which is what keeps it in step with the Reports tab.
+ */
+function AgeingTab() {
+  const [receivables, setReceivables] = useState<AgeingViewRow[]>([]);
+  const [creditors, setCreditors] = useState<AgeingViewRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [statement, setStatement] = useState<PartyStatement | null>(null);
+
+  const asOf = new Date().toISOString().slice(0, 10);
+
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        const [r, c] = await Promise.all([loadReceivablesAgeing(), loadCreditorsAgeing()]);
+        if (!live) return;
+        setReceivables(r);
+        setCreditors(c);
+      } catch (e) {
+        if (live) setError(e instanceof Error ? e.message : 'Ageing could not be loaded.');
+      } finally {
+        if (live) setLoading(false);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const debtors = buildAgeingFromView(receivables, asOf);
+  const accounts = buildAgeingFromView(creditors, asOf);
+
+  async function openStatement(partyId: string) {
+    try {
+      setStatement(await loadPartyStatement(partyId));
+    } catch {
+      setStatement(null);
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      {error && (
+        <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-200">
+          {error}
+        </p>
+      )}
+
+      {loading ? (
+        <p className="flex items-center gap-2 py-6 text-[11px] text-slate-400">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading ageing…
+        </p>
+      ) : (
+        <>
+          <AgeingCard
+            title="Debtors — receivables ageing"
+            blurb="Customer balances by due date. Receipts settle the oldest invoice first (FIFO). Opening balances and advances held are kept out of the buckets."
+            summary={debtors}
+            advanceLabel="Advances held"
+            onSelectParty={(id) => void openStatement(id)}
+          />
+          <AgeingCard
+            title="Creditors — payables ageing"
+            blurb="Supplier balances by due date. Payments settle the oldest bill first (FIFO). Opening balances and advances paid are kept out of the buckets."
+            summary={accounts}
+            advanceLabel="Advances paid"
+            onSelectParty={(id) => void openStatement(id)}
+          />
+        </>
+      )}
+
+      {statement && (
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-white">
+                Statement — {statement.partyName ?? statement.partyId}
+              </h3>
+              <p className="mt-0.5 text-[10px] text-slate-500">
+                Closing balance {inr(statement.closingBalanceInr)} · {statement.rows.length} entries ·
+                opening {inr(statement.openingBalanceInr)}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setStatement(null)}
+              className="text-[10px] text-slate-400 hover:text-white"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+
+      <p className="text-[10px] leading-relaxed text-slate-500">
+        Source: v_receivables_ageing / v_creditors_ageing (security_invoker) — each merchant sees only
+        its own parties. Buckets are due-date based; opening balances and advances are never aged.
+      </p>
+    </div>
   );
 }
 
