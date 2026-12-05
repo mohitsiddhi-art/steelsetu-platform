@@ -2,11 +2,12 @@ import Link from 'next/link';
 import { connection } from 'next/server';
 import Navbar from '@/components/layout/Navbar';
 import AdminLogoutButton from '@/components/layout/AdminLogoutButton';
+import AdminShell from '@/components/admin/AdminShell';
 import ModerationClient from '@/components/admin/ModerationClient';
 import { requireAdminRole } from '@/services/adminGuard';
 import { getStaffIdentity } from '@/services/authService';
 import { getModerationQueues } from '@/services/moderationService';
-import { ShieldAlert, Lock, ArrowLeft } from 'lucide-react';
+import { Lock } from 'lucide-react';
 
 export const instant = false;
 
@@ -35,7 +36,7 @@ export default async function ModerationPage() {
   // legal rather than an "unstable value Date.now()" prerender error.
   await connection();
 
-  await requireAdminRole(['admin']);
+  const role = await requireAdminRole(['admin']);
 
   const staff = await getStaffIdentity();
 
@@ -43,7 +44,11 @@ export default async function ModerationPage() {
     return (
       <div className="min-h-screen bg-slate-950 text-white flex flex-col">
         <Navbar />
-        <div className="ss-container py-10">
+        <AdminShell
+          role={role}
+          title="Moderation & reports triage"
+          subtitle="Complaints, abuse reports, quality claims and community content."
+        >
           <div className="max-w-xl rounded-2xl border border-amber-900/60 bg-amber-950/30 p-6">
             <div className="flex items-center gap-2 text-amber-300">
               <Lock className="h-5 w-5" />
@@ -62,7 +67,7 @@ export default async function ModerationPage() {
               Sign in as staff
             </Link>
           </div>
-        </div>
+        </AdminShell>
       </div>
     );
   }
@@ -78,26 +83,17 @@ export default async function ModerationPage() {
   return (
     <div className="min-h-screen bg-slate-950 text-white flex flex-col">
       <Navbar />
-      <div className="ss-container py-10 space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <Link
-              href="/admin"
-              className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white"
-            >
-              <ArrowLeft size={13} /> Back to cockpit
-            </Link>
-            <h1 className="mt-2 flex items-center gap-2 text-3xl font-extrabold">
-              <ShieldAlert className="h-8 w-8 text-ss-orange" /> Moderation &amp; Reports Triage
-            </h1>
-            <p className="mt-1 text-sm text-slate-400">
-              Complaints, abuse reports, quality claims and community content —{' '}
-              <span className="font-mono text-slate-300">{total}</span> items in the queues.
-            </p>
-          </div>
-          <AdminLogoutButton />
-        </div>
-
+      <AdminShell
+        role={role}
+        title="Moderation & reports triage"
+        subtitle={
+          <>
+            Complaints, abuse reports, quality claims and community content —{' '}
+            <span className="font-mono text-slate-300">{total}</span> items in the queues.
+          </>
+        }
+        actions={<AdminLogoutButton />}
+      >
         <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 text-xs leading-relaxed text-slate-400">
           Signed in as staff <span className="font-mono text-slate-200">{staff.email ?? staff.id.slice(0, 8)}</span>.
           Reporter names, mobiles and RFQ references shown here are <strong className="text-slate-200">private</strong> —
@@ -105,7 +101,7 @@ export default async function ModerationPage() {
         </div>
 
         <ModerationClient queues={queues} />
-      </div>
+      </AdminShell>
     </div>
   );
 }

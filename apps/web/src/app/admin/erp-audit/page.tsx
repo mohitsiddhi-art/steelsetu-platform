@@ -2,11 +2,12 @@ import Link from 'next/link';
 import { connection } from 'next/server';
 import Navbar from '@/components/layout/Navbar';
 import AdminLogoutButton from '@/components/layout/AdminLogoutButton';
+import AdminShell from '@/components/admin/AdminShell';
 import ErpAuditClient from '@/components/admin/ErpAuditClient';
 import { requireAdminRole } from '@/services/adminGuard';
 import { getStaffIdentity } from '@/services/authService';
 import { getStaffAuditSnapshot } from '@/services/auditService';
-import { ArrowLeft, Lock, ScrollText } from 'lucide-react';
+import { Lock } from 'lucide-react';
 
 export const instant = false;
 
@@ -38,13 +39,18 @@ export default async function ErpAuditPage({
 
   await requireAdminRole(['admin']);
 
+  const role = 'admin' as const;
   const staff = await getStaffIdentity();
 
   if (!staff) {
     return (
       <div className="min-h-screen bg-slate-950 text-white flex flex-col">
         <Navbar />
-        <div className="ss-container py-10">
+        <AdminShell
+          role={role}
+          title="ERP audit trail & integrity"
+          subtitle="Read-only desk over the document-status, order-status, stock and ledger trails."
+        >
           <div className="max-w-xl rounded-2xl border border-amber-900/60 bg-amber-950/30 p-6">
             <div className="flex items-center gap-2 text-amber-300">
               <Lock className="h-5 w-5" />
@@ -62,7 +68,7 @@ export default async function ErpAuditPage({
               Sign in as staff
             </Link>
           </div>
-        </div>
+        </AdminShell>
       </div>
     );
   }
@@ -100,27 +106,18 @@ export default async function ErpAuditPage({
   return (
     <div className="min-h-screen bg-slate-950 text-white flex flex-col">
       <Navbar />
-      <div className="ss-container py-10 space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <Link
-              href="/admin"
-              className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white"
-            >
-              <ArrowLeft size={13} /> Back to cockpit
-            </Link>
-            <h1 className="mt-2 flex items-center gap-2 text-3xl font-extrabold">
-              <ScrollText className="h-8 w-8 text-ss-orange" /> ERP Audit Trail &amp; Integrity
-            </h1>
-            <p className="mt-1 text-sm text-slate-400">
-              Who changed what, when — across the document-status, order-status, stock and ledger trails, with a
-              per-tenant roll-up and a double-entry and stock-balance check over the last{' '}
-              <span className="font-mono text-slate-300">{snapshot.window}</span> rows of each.
-            </p>
-          </div>
-          <AdminLogoutButton />
-        </div>
-
+      <AdminShell
+        role={role}
+        title="ERP audit trail & integrity"
+        subtitle={
+          <>
+            Who changed what, when — across the document-status, order-status, stock and ledger trails, with a
+            per-tenant roll-up and a double-entry and stock-balance check over the last{' '}
+            <span className="font-mono text-slate-300">{snapshot.window}</span> rows of each.
+          </>
+        }
+        actions={<AdminLogoutButton />}
+      >
         <div className="flex flex-wrap gap-3 text-xs">
           <span
             className={`rounded-xl border px-3 py-2 ${
@@ -138,7 +135,7 @@ export default async function ErpAuditPage({
         </div>
 
         <ErpAuditClient snapshot={snapshot} />
-      </div>
+      </AdminShell>
     </div>
   );
 }

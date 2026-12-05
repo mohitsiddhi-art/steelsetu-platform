@@ -4,101 +4,200 @@ import Link from 'next/link';
 import { connection } from 'next/server';
 import { requireAdminRole } from '@/services/adminGuard';
 import NotificationBell from '@/components/notifications/NotificationBell';
+import AdminShell from '@/components/admin/AdminShell';
+import { getStaffIdentity } from '@/services/authService';
+import { getBrands, getCommunityGroups, getSuppliers } from '@/services/platformService';
+import { getAllRfqs } from '@/services/rfqService';
+import { getModerationQueues } from '@/services/moderationService';
 import {
   getMyNotifications,
   getUnreadNotificationCount,
 } from '@/services/notificationService';
-import { Shield, Users, TrendingUp, AlertCircle, FileText, ShieldAlert, ScrollText } from 'lucide-react';
+import { ArrowRight, ScrollText, ShieldAlert } from 'lucide-react';
 
 export const instant = false;
 
+/**
+ * `/admin` — Super Admin cockpit.
+ *
+ * Every number on this page is counted from live rows at request time, and each
+ * tile names the table it came from. There are deliberately **no** placeholder
+ * figures: an ops screen that invents a KYC backlog or a lead count is worse than
+ * one that admits the workflow does not exist yet.
+ *
+ * The counts split in two:
+ *   * directory reads (suppliers, brands, community groups) are public tables,
+ *     so the admin cookie alone is enough;
+ *   * cross-tenant reads (buyer inquiries, moderation queues) run on the
+ *     session-bound client and need a Supabase **staff** session. Without one the
+ *     page shows a sign-in hint instead of a zero that only means "not visible".
+ */
 export default async function AdminOverviewPage() {
   // Reads the env-credential cookie (a synchronous clock read inside
-  // `verifyAdminSession`), so the render must be dynamic — `connection()`
-  // moves it out of prerender and avoids the "unstable value Date.now()"
-  // error.
+  // `verifyAdminSession`), so the render must be dynamic — `connection()` moves
+  // it out of prerender and avoids the "unstable value Date.now()" error.
   await connection();
 
   // Second lock: even if the proxy guard were bypassed, the page refuses to
   // render without a valid signed session for the `admin` role.
-  await requireAdminRole(['admin']);
+  const role = await requireAdminRole(['admin']);
 
-  // Admin signs in with the env-credential cookie, not a Supabase session, so
-  // this feed stays empty until a row is addressed to an admin account.
-  const [notificationItems, notificationUnread] = await Promise.all([
+  const staffSession = Boolean(await getStaffIdentity());
+
+  const [notificationItems, notificationUnread, suppliers, brands, groups] = await Promise.all([
     getMyNotifications(8),
     getUnreadNotificationCount(),
+    getSuppliers(),
+    getBrands(),
+    getCommunityGroups(),
   ]);
+
+  // Row-scoped counts: only asked for when a staff session exists, because RLS
+  // would otherwise answer with an empty list that reads as a real zero.
+  let inquiryCount: number | null = null;
+  let moderationCount: number | null = null;
+
+  if (staffSession) {
+    try {
+      inquiryCount = (await getAllRfqs()).length;
+      const queues = await getModerationQueues();
+      moderationCount =
+        queues.complaints.length +
+        queues.reports.length +
+        queues.claims.length +
+        queues.questions.length +
+        queues.buyRequirements.length;
+    } catch (err) {
+      console.error('[admin] staff-scoped counts failed:', err);
+    }
+  }
+
+  const directoryTiles = [
+    { label: 'Directory suppliers', value: suppliers.length, source: 'suppliers' },
+    { label: 'Brand references', value: brands.length, source: 'brands' },
+    { label: 'Community groups', value: groups.length, source: 'community_groups' },
+  ];
 
   return (
     <div className="min-h-screen bg-slate-950 text-white flex flex-col">
       <Navbar />
-      <div className="ss-container flex justify-end pt-6">
+      <div className="ss-container flex items-center justify-end pt-6">
         <NotificationBell items={notificationItems} unread={notificationUnread} />
       </div>
-      <div className="ss-container py-10 space-y-8">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-3xl font-extrabold flex items-center gap-2">
-              <Shield className="w-8 h-8 text-ss-orange" /> Super Admin ERP Cockpit
-            </h1>
-            <p className="text-slate-400 mt-1">Platform management, supplier KYC verification, and dispute desk.</p>
-          </div>
-          <div className="flex items-center gap-3">
-            <Link
-              href="/admin/erp-audit"
-              className="inline-flex items-center gap-2 rounded-xl bg-slate-800 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-700 transition-colors"
-            >
-              <ScrollText className="h-4 w-4" /> ERP Audit &amp; Integrity
-            </Link>
-            <Link
-              href="/admin/moderation"
-              className="inline-flex items-center gap-2 rounded-xl bg-ss-orange px-4 py-2.5 text-xs font-bold text-white hover:bg-ss-orange-2 transition-colors"
-            >
-              <ShieldAlert className="h-4 w-4" /> Moderation Triage
-            </Link>
-            <AdminLogoutButton />
-          </div>
-        </div>
 
-        {/* Metrics */}
+      <AdminShell
+        role={role}
+        title="Super Admin cockpit"
+        subtitle="Platform counts read from live rows. Every tile names its source table; nothing here is a placeholder figure."
+        actions={<AdminLogoutButton />}
+      >
+        {/* Counted, read-scoped tiles */}
         <div className="grid gap-4 sm:grid-cols-3">
-          <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800">
-            <p className="text-xs uppercase text-slate-400 font-mono">Pending Supplier KYC</p>
-            <p className="text-3xl font-extrabold text-amber-400 mt-2">4 Mills / Stockists</p>
-          </div>
-          <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800">
-            <p className="text-xs uppercase text-slate-400 font-mono">Live Platform Leads</p>
-            <p className="text-3xl font-extrabold text-blue-400 mt-2">1,420 Active</p>
-          </div>
-          <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800">
-            <p className="text-xs uppercase text-slate-400 font-mono">Disputes &amp; Claims Desk</p>
-            <p className="text-3xl font-extrabold text-emerald-400 mt-2">0 Open Tickets</p>
-          </div>
+          {directoryTiles.map((tile) => (
+            <div key={tile.label} className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+              <p className="font-mono text-xs uppercase text-slate-400">{tile.label}</p>
+              <p className="mt-2 text-3xl font-extrabold text-blue-400">{tile.value}</p>
+              <p className="mt-1 text-[10px] text-slate-500">
+                counted from <span className="font-mono">{tile.source}</span>
+              </p>
+            </div>
+          ))}
         </div>
 
-        {/* Supplier KYC List */}
-        <div className="rounded-2xl bg-slate-900 border border-slate-800 p-6 space-y-4">
-          <h2 className="text-xl font-bold">Pending Supplier KYC Verification</h2>
-          <div className="space-y-3">
-            {[
-              { name: 'Howrah Steel Rolling Mills', gstin: '19AABCH9912K1Z8', city: 'Howrah', status: 'Pending Review' },
-              { name: 'Durgapur Structural Pipe Co', gstin: '19AACPD4411M1Z1', city: 'Durgapur', status: 'Pending GST Verification' },
-            ].map((sup, i) => (
-              <div key={i} className="flex items-center justify-between p-4 bg-slate-950 rounded-xl border border-slate-800">
-                <div>
-                  <p className="font-bold">{sup.name}</p>
-                  <p className="text-xs font-mono text-slate-400">GSTIN: {sup.gstin} | City: {sup.city}</p>
-                </div>
-                <div className="flex gap-2">
-                  <button className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-xs font-bold">Approve KYC</button>
-                  <button className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs font-bold">Inspect Docs</button>
-                </div>
-              </div>
-            ))}
+        {/* Cross-tenant counts — staff session only */}
+        {staffSession ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+              <p className="font-mono text-xs uppercase text-slate-400">Buyer inquiries (all tenants)</p>
+              <p className="mt-2 text-3xl font-extrabold text-amber-400">{inquiryCount ?? '—'}</p>
+              <p className="mt-1 text-[10px] text-slate-500">
+                counted from <span className="font-mono">rfq_inquiries</span>
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+              <p className="font-mono text-xs uppercase text-slate-400">Items awaiting moderation</p>
+              <p className="mt-2 text-3xl font-extrabold text-emerald-400">{moderationCount ?? '—'}</p>
+              <p className="mt-1 text-[10px] text-slate-500">
+                complaints + reports + claims + community items, counted from the moderation queues
+              </p>
+            </div>
           </div>
+        ) : (
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+            <p className="text-sm font-semibold text-slate-200">
+              Cross-tenant counts are hidden without a staff session
+            </p>
+            <p className="mt-2 max-w-3xl text-xs leading-relaxed text-slate-400">
+              Buyer inquiries and the moderation queues span every tenant and are read through row-level security,
+              which needs a signed-in Supabase staff account (
+              <span className="font-mono">app_metadata.staff = true</span>). Your admin cookie alone is not enough.
+              Rather than print a zero that only means &ldquo;not visible to this session&rdquo;, nothing is printed.
+            </p>
+            <Link
+              href="/login?next=/admin"
+              className="mt-4 inline-flex items-center gap-2 rounded-xl bg-ss-orange px-4 py-2.5 text-xs font-bold text-white hover:bg-ss-orange-2"
+            >
+              Sign in as staff
+            </Link>
+          </div>
+        )}
+
+        {/* Desks that exist */}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Link
+            href="/admin/erp-audit"
+            className="group rounded-2xl border border-slate-800 bg-slate-900/60 p-5 hover:border-slate-700"
+          >
+            <div className="flex items-center gap-2 text-white">
+              <ScrollText className="h-5 w-5 text-ss-orange" />
+              <span className="text-sm font-bold">ERP audit &amp; integrity</span>
+              <ArrowRight className="ml-auto h-4 w-4 text-slate-500 group-hover:text-slate-300" />
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-slate-400">
+              Document-status, order-status, stock and ledger trails with a per-tenant roll-up and a double-entry
+              check.
+            </p>
+          </Link>
+
+          <Link
+            href="/admin/moderation"
+            className="group rounded-2xl border border-slate-800 bg-slate-900/60 p-5 hover:border-slate-700"
+          >
+            <div className="flex items-center gap-2 text-white">
+              <ShieldAlert className="h-5 w-5 text-ss-orange" />
+              <span className="text-sm font-bold">Moderation triage</span>
+              <ArrowRight className="ml-auto h-4 w-4 text-slate-500 group-hover:text-slate-300" />
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-slate-400">
+              Complaints, abuse reports, quality claims and community content, with reporter details kept private.
+            </p>
+          </Link>
         </div>
-      </div>
+
+        {/* Honestly absent workflows */}
+        <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-5">
+          <h2 className="text-sm font-bold text-white">Not tracked yet</h2>
+          <ul className="mt-3 space-y-2 text-xs leading-relaxed text-slate-400">
+            <li>
+              <span className="font-semibold text-slate-300">Supplier KYC verification</span> — there is no KYC
+              workflow or table in the schema, so no verification queue is listed here. An earlier version of this
+              page showed two invented mills with made-up GSTINs; that has been removed.
+            </li>
+            <li>
+              <span className="font-semibold text-slate-300">Disputes &amp; claims</span> — quality claims and abuse
+              reports are real and live in{' '}
+              <Link href="/admin/moderation" className="text-blue-300 hover:underline">
+                Moderation triage
+              </Link>
+              , counted above. There is no separate claims desk.
+            </li>
+            <li>
+              <span className="font-semibold text-slate-300">Tasks &amp; analytics</span> — planned slots, visible in
+              the console navigation and marked <span className="font-mono">Planned</span>.
+            </li>
+          </ul>
+        </div>
+      </AdminShell>
     </div>
   );
 }
