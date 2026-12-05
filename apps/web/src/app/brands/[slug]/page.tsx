@@ -259,7 +259,7 @@ export default async function BrandDetailPage({ params }: BrandDetailProps) {
               {catalogItems.map((p) => (
                 <li key={p.id}>
                   <Link
-                    href={`/products/${p.id}`}
+                    href={`/products/${p.slug ?? p.id}`}
                     className="block rounded-xl border border-slate-800 bg-slate-950/60 p-4 transition-colors hover:border-ss-orange/40"
                   >
                     <p className="text-sm font-semibold text-white">{p.name}</p>

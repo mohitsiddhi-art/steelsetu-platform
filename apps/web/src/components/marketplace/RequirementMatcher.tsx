@@ -156,7 +156,7 @@ export default function RequirementMatcher({
                   <article key={m.product.id} className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <Link href={`/products/${m.product.id}`} className="text-sm font-bold text-white hover:text-blue-300">
+                        <Link href={`/products/${m.product.slug ?? m.product.id}`} className="text-sm font-bold text-white hover:text-blue-300">
                           {m.product.name}
                         </Link>
                         <p className="mt-0.5 font-mono text-[10px] uppercase text-slate-500">
@@ -206,7 +206,7 @@ export default function RequirementMatcher({
                           kind: 'product',
                           name: m.product.name,
                           meta: m.product.sku,
-                          href: `/products/${m.product.id}`,
+                          href: `/products/${m.product.slug ?? m.product.id}`,
                           pricePerTonInr: m.product.pricePerTonInr,
                         }}
                         label="Add to shortlist"

@@ -88,7 +88,7 @@ export default function ProductCard({ product, categoryLabel }: ProductCardProps
             </span>
             <h3 className="mt-2 text-sm font-bold leading-snug text-white group-hover:text-blue-400 transition-colors">
               <Link
-                href={`/products/${product.id}`}
+                href={`/products/${product.slug ?? product.id}`}
                 className="focus-visible:underline focus-visible:outline-none"
               >
                 {product.name}
@@ -187,7 +187,7 @@ export default function ProductCard({ product, categoryLabel }: ProductCardProps
             {product.inventoryTons > 0 ? 'Request Quotation' : 'Allocation Pending'}
           </button>
           <Link
-            href={`/products/${product.id}`}
+            href={`/products/${product.slug ?? product.id}`}
             className="flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-950/60 px-3 py-2.5 text-xs font-medium text-slate-300 transition-colors hover:border-slate-500 hover:text-white"
           >
             <FileText className="h-3.5 w-3.5" />
@@ -231,7 +231,7 @@ export default function ProductCard({ product, categoryLabel }: ProductCardProps
             kind: 'product',
             name: product.name,
             meta: product.sku,
-            href: `/products/${product.id}`,
+            href: `/products/${product.slug ?? product.id}`,
             pricePerTonInr: product.pricePerTonInr,
           }}
         />

@@ -201,7 +201,7 @@ export default function FeaturedProducts({
                         </a>
 
                         <Link
-                          href={`/products/${product.id}`}
+                          href={`/products/${product.slug ?? product.id}`}
                           className="inline-flex h-10 items-center justify-center rounded-full border border-white/15 bg-white/5 px-4 text-[0.78rem] font-semibold text-white transition-colors hover:bg-white/10"
                         >
                           Details

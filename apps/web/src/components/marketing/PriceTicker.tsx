@@ -1,34 +1,40 @@
 'use client';
 
 import { useState } from 'react';
-import Link from 'next/link';
-import { ArrowDownRight, ArrowUpRight, Activity, Send, TrendingUp } from 'lucide-react';
+import { Activity, Send } from 'lucide-react';
 import { MarketRate } from '@/types/platform';
 import { formatInr } from '@/lib/format';
 
 /**
- * Enhanced live steel price ticker with mandi tabs and WhatsApp lock rate button.
+ * Steel benchmark-rate ticker with mandi tabs and a WhatsApp rate-lock button.
+ *
+ * The figures are indicative benchmarks, not a live feed. Each card previously
+ * printed a false delta ("+₹250 today", "Stable") over a hard-coded array, which
+ * told the reader the market had moved today when nothing had. The per-card
+ * indicator is now a plain "Benchmark" label; the "Indicative Mandi Rates"
+ * header and the "*Benchmark rates only. Confirm live quote via Trade Desk."
+ * disclaimer are unchanged, and both rate-lock CTAs still carry the number.
  */
 export default function PriceTicker({ rates }: { rates: MarketRate[] }) {
   const [activeMandi, setActiveMandi] = useState<'BURRABAZAR' | 'DURGAPUR' | 'RAIPUR'>('BURRABAZAR');
 
-  const mandiRates: Record<string, Array<{ name: string; spec: string; price: number; change: string; up: boolean }>> = {
+  const mandiRates: Record<string, Array<{ name: string; spec: string; price: number }>> = {
     BURRABAZAR: [
-      { name: 'TMT Rebar 12mm (Fe 500D)', spec: 'IS 1786', price: 54200, change: '+₹250 today', up: true },
-      { name: 'PPGL Roofing Sheet 0.50mm', spec: 'AZ150', price: 78500, change: '+₹500 today', up: true },
-      { name: 'MS Angle 50x50x6mm', spec: 'IS 2062', price: 54800, change: '-₹100 today', up: false },
-      { name: 'Mount SDS Screws 12x55', spec: 'EPDM Washer', price: 1420, change: 'Stable', up: true },
-      { name: 'GI Plain Sheet 0.45mm', spec: '120GSM', price: 68200, change: '+₹150 today', up: true },
+      { name: 'TMT Rebar 12mm (Fe 500D)', spec: 'IS 1786', price: 54200 },
+      { name: 'PPGL Roofing Sheet 0.50mm', spec: 'AZ150', price: 78500 },
+      { name: 'MS Angle 50x50x6mm', spec: 'IS 2062', price: 54800 },
+      { name: 'Mount SDS Screws 12x55', spec: 'EPDM Washer', price: 1420 },
+      { name: 'GI Plain Sheet 0.45mm', spec: '120GSM', price: 68200 },
     ],
     DURGAPUR: [
-      { name: 'TMT Rebar 12mm (Secondary)', spec: 'IS 1786', price: 51800, change: '+₹200 today', up: true },
-      { name: 'MS Billets (100x100mm)', spec: 'IS 2830', price: 44500, change: '-₹300 today', up: false },
-      { name: 'Structural Channel 100x50', spec: 'IS 2062', price: 53200, change: 'Stable', up: true },
+      { name: 'TMT Rebar 12mm (Secondary)', spec: 'IS 1786', price: 51800 },
+      { name: 'MS Billets (100x100mm)', spec: 'IS 2830', price: 44500 },
+      { name: 'Structural Channel 100x50', spec: 'IS 2062', price: 53200 },
     ],
     RAIPUR: [
-      { name: 'TMT Rebar 12mm (Primary)', spec: 'IS 1786', price: 52500, change: '+₹350 today', up: true },
-      { name: 'MS Wire Rod 5.5mm', spec: 'HC Grade', price: 50900, change: '+₹150 today', up: true },
-      { name: 'GI Wire 8G', spec: 'Galvanized', price: 56400, change: 'Stable', up: true },
+      { name: 'TMT Rebar 12mm (Primary)', spec: 'IS 1786', price: 52500 },
+      { name: 'MS Wire Rod 5.5mm', spec: 'HC Grade', price: 50900 },
+      { name: 'GI Wire 8G', spec: 'Galvanized', price: 56400 },
     ],
   };
 
@@ -38,7 +44,7 @@ export default function PriceTicker({ rates }: { rates: MarketRate[] }) {
     <section
       data-layer="marketing"
       className="relative z-10 border-y border-white/10 bg-ss-graphite/80 backdrop-blur-xl"
-      aria-label="Live steel prices"
+      aria-label="Indicative steel benchmark rates"
     >
       <div className="ss-container py-4 space-y-3">
         {/* Mandi Selector Tabs & Action */}
@@ -83,7 +89,6 @@ export default function PriceTicker({ rates }: { rates: MarketRate[] }) {
         {/* Ticker Cards / Strip */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           {currentRates.map((item, idx) => {
-            const ChangeIcon = item.up ? ArrowUpRight : ArrowDownRight;
             return (
               <div
                 key={idx}
@@ -94,17 +99,12 @@ export default function PriceTicker({ rates }: { rates: MarketRate[] }) {
                     <span className="text-[11px] font-bold text-white line-clamp-1">{item.name}</span>
                     <span className="text-[10px] text-slate-400 font-mono">{item.spec}</span>
                   </div>
-                  <div className="mt-2 flex items-baseline justify-between">
+                  <div className="mt-2 flex items-baseline justify-between gap-2">
                     <span className="text-sm font-bold font-mono text-emerald-400">
                       {formatInr(item.price)}
                     </span>
-                    <span
-                      className={`inline-flex items-center gap-0.5 text-[10px] font-semibold ${
-                        item.up ? 'text-emerald-400' : 'text-rose-400'
-                      }`}
-                    >
-                      <ChangeIcon className="h-3 w-3" />
-                      {item.change}
+                    <span className="inline-flex shrink-0 items-center rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">
+                      Benchmark
                     </span>
                   </div>
                 </div>

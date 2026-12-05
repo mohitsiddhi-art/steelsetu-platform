@@ -187,7 +187,7 @@ export default function SplitMarketplace({ products }: { products: SteelProduct[
                   )}
 
                   <div className="flex gap-2 pt-1">
-                    <Link href={`/products/${product.id}`} className="flex-1 text-center py-2 bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-bold rounded-xl transition-colors">
+                    <Link href={`/products/${product.slug ?? product.id}`} className="flex-1 text-center py-2 bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-bold rounded-xl transition-colors">
                       Lock Rate / RFQ
                     </Link>
                     <a href="https://wa.me/919883051500" target="_blank" rel="noopener noreferrer" className="px-3 py-2 bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 rounded-xl hover:bg-emerald-600/30 transition-colors flex items-center justify-center">
