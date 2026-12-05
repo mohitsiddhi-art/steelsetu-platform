@@ -1,13 +1,13 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { connection } from 'next/server';
+import { notFound } from 'next/navigation';
 import Navbar from '@/components/layout/Navbar';
 import SiteFooter from '@/components/layout/SiteFooter';
 import RecipientActions from '@/components/quotes/RecipientActions';
 import { getQuoteByToken } from '@/services/quoteService';
 import { formatInr } from '@/lib/format';
 import { stageLabel, stageTone } from '@/lib/quoteStage';
-import { FileText, Lock, MessageCircle, ShieldCheck } from 'lucide-react';
+import { FileText, Lock, ShieldCheck } from 'lucide-react';
 
 /**
  * Private quote link — `/quotes/[token]`.
@@ -36,37 +36,15 @@ export default async function QuoteTokenPage({
   const { token } = await params;
   const quote = await getQuoteByToken(token);
 
-  const whatsappHref = `https://wa.me/919883051500?text=${encodeURIComponent(
-    `Hi Singhi Trade Desk, I opened a quote link${quote ? ` (${quote.quote_ref})` : ''} and need help.`
-  )}`;
+  // A token that resolves to nothing is a 404 — the desk's private links are not
+  // a soft "maybe" page, and an unknown token must not read as a real quotation.
+  if (!quote) notFound();
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100">
       <Navbar />
 
       <main className="mx-auto w-full max-w-3xl flex-1 px-6 py-12">
-        {!quote ? (
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-8 text-center">
-            <Lock className="mx-auto h-8 w-8 text-slate-600" />
-            <h1 className="mt-4 text-lg font-bold text-white">This quotation link is not available</h1>
-            <p className="mx-auto mt-2 max-w-md text-sm text-slate-400">
-              The link may be mistyped, already withdrawn, or no longer active. Ask the trade desk to re-send it.
-            </p>
-            <a
-              href={whatsappHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-5 inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-500"
-            >
-              <MessageCircle size={15} /> Ask the desk on WhatsApp
-            </a>
-            <div className="mt-4">
-              <Link href="/rfq" className="text-xs font-semibold text-blue-400 hover:underline">
-                Or post a fresh requirement →
-              </Link>
-            </div>
-          </div>
-        ) : (
           <div className="space-y-6">
             <header className="rounded-2xl border border-slate-800 bg-slate-900/50 p-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -172,7 +150,6 @@ export default async function QuoteTokenPage({
               </span>
             </div>
           </div>
-        )}
       </main>
 
       <SiteFooter tone="dark" />

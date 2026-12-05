@@ -55,6 +55,51 @@ function isUnknownSlugPath(pathname: string): boolean {
   );
 }
 
+/**
+ * Does this private quote token resolve to a live quotation?
+ *
+ * Same reason the catalogue guard lives here: the page's `notFound()` renders the
+ * 404 *body* but `cacheComponents` has already committed the route's
+ * partially-prerendered shell with a 200 status. Only the proxy can set the
+ * status, so a bogus (or withdrawn) token is settled here.
+ *
+ * **Fails open** — unlike the slug manifest, this needs a network call, so a
+ * Supabase hiccup or a non-2xx answer must let the request through rather than
+ * 404 a buyer's real link. Only a well-formed `null` from the RPC is treated as
+ * "no such quotation".
+ */
+async function quoteTokenExists(token: string): Promise<boolean> {
+  if (!token || token.length < 8) return false;
+
+  try {
+    const res = await fetch(`${supabaseUrl}/rest/v1/rpc/get_quote_by_token`, {
+      method: 'POST',
+      headers: {
+        apikey: supabaseAnonKey,
+        Authorization: `Bearer ${supabaseAnonKey}`,
+        'Content-Type': 'application/json',
+        'cache-control': 'no-store',
+      },
+      body: JSON.stringify({ p_token: token }),
+      cache: 'no-store',
+    });
+
+    if (!res.ok) return true;
+
+    const data: unknown = await res.json();
+    return data !== null && data !== undefined;
+  } catch (error) {
+    console.error('[proxy] quote token check failed:', error);
+    return true;
+  }
+}
+
+/** `/quotes/<token>` — the desk's private link. `/quotes` alone has no page. */
+function quoteTokenFromPath(pathname: string): string | null {
+  const match = /^\/quotes\/([^/]+)\/?$/.exec(pathname);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
 /** Where an unauthenticated admin/staff visitor is sent. */
 const ADMIN_LOGIN_PATH = '/admin/login';
 
@@ -209,6 +254,19 @@ export async function proxy(request: NextRequest) {
     return NextResponse.rewrite(new URL('/_not-found', request.url));
   }
 
+  // A private quote link with no live quotation behind it is a 404, not a 200
+  // shell with a "not available" body — a bogus token must not read as a real
+  // quotation to anything that only looks at the status line.
+  if (pathname === '/quotes' || pathname.startsWith('/quotes/')) {
+    const token = quoteTokenFromPath(pathname);
+
+    if (!token || !(await quoteTokenExists(token))) {
+      return NextResponse.rewrite(new URL('/_not-found', request.url));
+    }
+
+    return NextResponse.next();
+  }
+
   const isRfqApi = pathname === '/api/rfq';
   // `/api/rfq` accepts POST from the public RFQ form — only guard the read.
   const isRfqApiRead =
@@ -328,5 +386,8 @@ export const config = {
     // slugs fall through untouched.
     '/products/:path*',
     '/brands/:path*',
+    // The desk's private quote links. The proxy settles an unknown token with a
+    // real 404 (see `quoteTokenExists`); a live token falls through untouched.
+    '/quotes/:path*',
   ],
 };

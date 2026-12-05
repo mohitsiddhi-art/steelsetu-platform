@@ -11,6 +11,7 @@ import {
   ClipboardList,
   Clock,
   Download,
+  FileSpreadsheet,
   FileText,
   Loader2,
   Package,
@@ -29,6 +30,7 @@ import {
 import { buildWhatsAppUrl, getMoneyConfirmWhatsAppUrl, getWhatsAppNumber } from '@/lib/whatsapp';
 import { nextDocumentStatuses, type DocumentStatus } from '@/lib/docStatus';
 import { buildAgeingFromView } from '@/lib/ageingMath';
+import CaExportPanel from '@/components/crm/CaExportPanel';
 import type { AgeingViewRow, ReceivableAgeing } from '@/types/ageing';
 import {
   COST_BASIS_LABEL,
@@ -105,7 +107,7 @@ const ROLES = ['owner', 'accountant', 'staff', 'viewer'] as const;
  * voucher) are posted by `issueDocument` in that order.
  */
 
-type TabKey = 'pipeline' | 'khata' | 'documents' | 'stock' | 'registers' | 'ageing' | 'reports' | 'settings';
+type TabKey = 'pipeline' | 'khata' | 'documents' | 'stock' | 'registers' | 'ageing' | 'reports' | 'ca_export' | 'settings';
 
 const TABS: { key: TabKey; label: string; icon: typeof BookOpen }[] = [
   { key: 'pipeline', label: 'Pipeline', icon: ShoppingCart },
@@ -115,6 +117,7 @@ const TABS: { key: TabKey; label: string; icon: typeof BookOpen }[] = [
   { key: 'registers', label: 'Registers', icon: BadgeIndianRupee },
   { key: 'ageing', label: 'Ageing', icon: Clock },
   { key: 'reports', label: 'Reports', icon: BarChart3 },
+  { key: 'ca_export', label: 'CA export', icon: FileSpreadsheet },
   { key: 'settings', label: 'Settings', icon: Settings2 },
 ];
 
@@ -422,6 +425,7 @@ export default function TradeDeskCrmClient({ initialRfqs }: { initialRfqs: unkno
       )}
 
       {tab === 'registers' && <RegistersTab />}
+      {tab === 'ca_export' && <CaExportPanel />}
       {tab === 'ageing' && <AgeingTab />}
       {tab === 'reports' && <ReportsTab />}
 
