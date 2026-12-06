@@ -79,7 +79,7 @@ export default function CommunityFeed() {
             Burrabazar Live Exchange
           </span>
           <h2 className="text-xl md:text-2xl font-bold text-white mt-2">Active Trading Exchange & Mandi Feed</h2>
-          <p className="text-xs text-slate-400 mt-1">Real-time steel sentiment, buy requirements, BIS QA standards, and freight updates.</p>
+          <p className="text-xs text-slate-400 mt-1">Community steel sentiment, buy requirements, BIS QA standards, and freight updates.</p>
         </div>
         <div className="flex items-center gap-2">
           <span className="px-3 py-1 rounded-xl bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 text-xs font-mono font-bold flex items-center gap-1.5">
@@ -147,7 +147,7 @@ export default function CommunityFeed() {
                 <div className="grid grid-cols-3 gap-4 pt-2">
                   <div className="p-3 bg-white/5 rounded-xl border border-white/5 text-center">
                     <p className="text-[10px] text-slate-500 uppercase">TMT 12mm Trend</p>
-                    <p className="text-sm font-extrabold text-emerald-400 font-mono mt-1">+₹350 / MT</p>
+                    <p className="text-sm font-extrabold text-emerald-400 font-mono mt-1">Firm</p>
                   </div>
                   <div className="p-3 bg-white/5 rounded-xl border border-white/5 text-center">
                     <p className="text-[10px] text-slate-500 uppercase">PPGL Sheet Demand</p>
@@ -158,6 +158,9 @@ export default function CommunityFeed() {
                     <p className="text-sm font-extrabold text-amber-400 font-mono mt-1">Stable</p>
                   </div>
                 </div>
+                <p className="pt-1 text-[10px] italic text-slate-500">
+                  *Qualitative trader sentiment — not a measured price index. Confirm live rates via the Trade Desk.
+                </p>
               </div>
             </div>
             <div>{poll && <PollWidget initialPoll={poll} />}</div>

@@ -5,12 +5,22 @@ import SiteFooter from '@/components/layout/SiteFooter';
 import Reveal from '@/components/marketing/Reveal';
 import { getMarketRates } from '@/services/platformService';
 import { formatInr } from '@/lib/format';
-import { TrendingUp, ArrowUpRight, ArrowDownRight, ShieldCheck, Lock, Activity } from 'lucide-react';
+import { Activity } from 'lucide-react';
 import Link from 'next/link';
 
+/**
+ * The stored rate rows carry a `change_pct`, but nothing in the schema derives
+ * it — there is no price-history table, so no real period-on-period move can be
+ * computed, and the stored figure is only as fresh as its `updated_at`. The
+ * cards therefore show a neutral "Benchmark" label instead of a percentage with
+ * an up/down arrow, which used to read as a live movement. The heading, the
+ * indicative-reference copy and the Trade Desk / WhatsApp rate-lock paths are
+ * unchanged.
+ */
 export const metadata: Metadata = {
-  title: 'Live Steel Market Rates & Burrabazar Mandi Monitor',
-  description: 'Real-time spot rates, 7-day price trends, day high/low bands, and Burrabazar market sentiment for TMT rebars, coils, and structural sections.',
+  title: 'Indicative Steel Market Rates & Burrabazar Benchmarks',
+  description:
+    'Indicative ex-mill and Burrabazar stockist benchmark rates for TMT rebars, coils and structural sections. Benchmarks only — confirm a live quote via the Trade Desk.',
   alternates: { canonical: '/prices' },
 };
 
@@ -21,7 +31,6 @@ async function RatesMonitor() {
     <div className="space-y-6">
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {rates.map((rate, idx) => {
-          const isUp = rate.changePct >= 0;
           return (
             <Reveal key={rate.id} delay={idx * 50}>
               <div className="rounded-2xl border border-slate-800 bg-gradient-to-b from-slate-900/90 to-slate-950/90 p-6 shadow-xl relative overflow-hidden group hover:border-blue-500/50 transition-all">
@@ -36,9 +45,8 @@ async function RatesMonitor() {
                       {rate.commodity}
                     </h3>
                   </div>
-                  <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-mono font-bold ${isUp ? 'bg-emerald-950 text-emerald-400 border border-emerald-800' : 'bg-red-950 text-red-400 border border-red-800'}`}>
-                    {isUp ? <ArrowUpRight className="w-3.5 h-3.5" /> : <ArrowDownRight className="w-3.5 h-3.5" />}
-                    {isUp ? `+${rate.changePct}%` : `${rate.changePct}%`}
+                  <span className="inline-flex items-center rounded-full border border-slate-700 bg-slate-800 px-2.5 py-1 text-[10px] font-mono font-bold uppercase tracking-wide text-slate-300">
+                    Benchmark
                   </span>
                 </div>
 
@@ -51,9 +59,11 @@ async function RatesMonitor() {
                   </div>
                 </div>
 
-                {/* Simulated 7-day mini sparkline representation */}
+                {/* No price history is stored, so no trend can be computed — the
+                    card shows a neutral benchmark label rather than a fabricated
+                    "7-day trend". */}
                 <div className="mt-4 pt-3 border-t border-slate-800/40 flex items-center justify-between text-xs text-slate-400 font-mono">
-                  <span>7-Day Trend: <span className="text-emerald-400 font-semibold">Stable High</span></span>
+                  <span>Benchmark rate · confirm live quote</span>
                   <Link
                     href="/user-login?intent=post"
                     className="inline-flex items-center gap-1 rounded-xl bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 font-semibold transition-colors shadow-md"

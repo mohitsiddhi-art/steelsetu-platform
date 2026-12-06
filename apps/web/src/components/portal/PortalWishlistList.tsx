@@ -96,7 +96,7 @@ export default function PortalWishlistList({
             <div className="flex shrink-0 items-center gap-2">
               {product && (
                 <Link
-                  href={`/products/${product.id}`}
+                  href={`/products/${product.slug ?? product.id}`}
                   className="ss-tap inline-flex items-center rounded-full border border-ss-line bg-white px-4 py-2 text-[0.78rem] font-bold text-ss-text transition-colors hover:border-ss-blue hover:text-ss-blue"
                 >
                   {t(WISHLIST_COPY.viewProduct.en, WISHLIST_COPY.viewProduct.hi)}

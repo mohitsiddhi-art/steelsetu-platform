@@ -27,7 +27,7 @@ export default function CommunityPage() {
               Steel Trade Community Hub
             </h1>
             <p className="mt-4 text-base leading-relaxed text-slate-300">
-              Connect directly with Burrabazar stockists, mill-certified fabricators, structural engineers, and commission agents. Real-time mandi sentiment, buy/sell requirements, and direct RFQ conversion.
+              Connect directly with Burrabazar stockists, mill-certified fabricators, structural engineers, and commission agents. Community mandi sentiment, buy/sell requirements, and direct RFQ conversion.
             </p>
           </Reveal>
 
