@@ -10,7 +10,7 @@ import SuppliersDirectoryClient from '@/components/crm/SuppliersDirectoryClient'
 
 export const metadata: Metadata = {
   title: 'Verified Burrabazar Stockists, Wholesalers & Dealers Directory',
-  description: 'Strictly trade intermediaries directory: Stockists, wholesale traders, authorized dealers, and Burrabazar mandi brokers with Public Dispute & Resolution Ledger badges.',
+  description: 'Steel trade directory: stockists, wholesale traders, dealers and Burrabazar mandi brokers, with the verification scope stated on every listing. Grievances go to the trust desk.',
   alternates: { canonical: '/suppliers' },
 };
 
@@ -49,7 +49,10 @@ export default async function SuppliersPage() {
               Verified Burrabazar Stockists &amp; Wholesalers
             </h1>
             <p className="mt-4 text-base leading-relaxed text-slate-300">
-              Directory of verified trade intermediaries, stockists, and mandi brokers. Every entity is backed by the Public Dispute &amp; Resolution Ledger for transparent B2B accountability.
+              Every listing is a trade intermediary Steelsetu works with. Verification here means the
+              entity&apos;s details, including its GSTIN, are on record with the desk — it is not an
+              audit of their commercial conduct. Filter by trade type below; grievances go to the
+              trust desk at the foot of this page.
             </p>
           </Reveal>
 

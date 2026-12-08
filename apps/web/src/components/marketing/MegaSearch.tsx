@@ -38,13 +38,13 @@ export default function MegaSearch() {
         {/* Hero Title & Eyebrow */}
         <div className="text-center space-y-3">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-ss-orange/15 border border-ss-orange/30 text-xs font-mono text-ss-orange font-bold">
-            <Sparkles size={13} /> BURRABAZAR KOLKATA • LIVE B2B STEEL DESK
+            <Sparkles size={13} /> BURRABAZAR KOLKATA · B2B STEEL TRADE DESK
           </div>
           <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-white font-display">
             Source Industrial Steel at <span className="ss-text-forge">Ex-Mill & Mandi Rates</span>
           </h1>
           <p className="text-sm sm:text-base text-slate-300 max-w-2xl mx-auto leading-relaxed">
-            Instant RFQ dispatch, verified mill test certificates (IS 1786 / IS 277), live Burrabazar price tickers, and 10 expert steel calculation tools.
+            Instant RFQ dispatch, verified mill test certificates (IS 1786 / IS 277), indicative Burrabazar rate benchmarks, and 10 expert steel calculation tools.
           </p>
         </div>
 

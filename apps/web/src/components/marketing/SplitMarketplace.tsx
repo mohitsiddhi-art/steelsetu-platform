@@ -104,7 +104,7 @@ export default function SplitMarketplace({ products }: { products: SteelProduct[
                 href="/suppliers"
                 className="flex items-center justify-between p-2.5 rounded-xl bg-amber-600/15 border border-amber-500/30 text-amber-300 font-semibold hover:bg-amber-600/25 transition-colors"
               >
-                <span className="flex items-center gap-2"><Building size={14} /> Verified Mill Brands Directory</span>
+                <span className="flex items-center gap-2"><Building size={14} /> Trade Intermediaries Directory</span>
                 <ChevronRight size={12} />
               </Link>
 
@@ -127,7 +127,7 @@ export default function SplitMarketplace({ products }: { products: SteelProduct[
                 {activeCategory ? CATEGORIES.find(c => c.code === activeCategory)?.label : 'Trending Steel Inventory'}
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                Showing {filteredProducts.length} verified listings from Burrabazar & Mill stock.
+                Showing {filteredProducts.length} catalogue listings.
               </p>
             </div>
             <Link href="/products" className="text-xs text-ss-blue hover:underline">See All Catalog</Link>
@@ -157,7 +157,19 @@ export default function SplitMarketplace({ products }: { products: SteelProduct[
                         <p className="text-[10px] text-slate-400">{product.brand} | {product.grade || 'Std Grade'}</p>
                       </div>
                       <div className="text-right">
-                        <p className="text-sm font-bold text-emerald-400">{formatInr(product.pricePerTonInr || 54000)}<span className="text-[10px] text-slate-500 font-normal">/{unitLabel(product)}</span></p>
+                        <p className="text-sm font-bold text-emerald-400">
+                          {product.rateOnRequest || !product.pricePerTonInr ? (
+                            // Never invent a rate. This previously fell back to a
+                            // hard-coded ₹54,000/MT for every row with no published
+                            // rate — a fabricated price rendered on the homepage.
+                            <span className="text-ss-orange">Rate on request</span>
+                          ) : (
+                            <>
+                              {formatInr(product.pricePerTonInr)}
+                              <span className="text-[10px] text-slate-500 font-normal">/{unitLabel(product)}</span>
+                            </>
+                          )}
+                        </p>
                         <p className="text-[10px] text-slate-500">MOQ: {product.minimumOrderTons || 1} {unitLabel(product)}</p>
                       </div>
                     </div>

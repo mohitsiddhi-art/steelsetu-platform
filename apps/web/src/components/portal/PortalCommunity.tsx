@@ -69,17 +69,12 @@ export default function PortalCommunity({
                 </p>
               )}
 
-              <p className="ss-tabular mt-4 flex items-center gap-3 text-[0.75rem] text-ss-muted">
-                <span>
-                  <strong className="text-ss-text">{group.memberCount}</strong>{' '}
-                  {t(COMMUNITY_COPY.members.en, COMMUNITY_COPY.members.hi)}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>
-                  <strong className="text-ss-text">{group.postCount}</strong>{' '}
-                  {t(COMMUNITY_COPY.posts.en, COMMUNITY_COPY.posts.hi)}
-                </span>
-              </p>
+              {/* No member or post count is printed here. The groups run on
+                  WhatsApp and Steelsetu holds no measured membership for them:
+                  the previous line rendered `community_groups.member_count`,
+                  which is seeded data (2,640 / 4,820 / …) rather than a counted
+                  headcount. A fabricated figure is worse than none, so the card
+                  states what the action does instead. */}
 
               <a
                 href={buildWhatsAppUrl(

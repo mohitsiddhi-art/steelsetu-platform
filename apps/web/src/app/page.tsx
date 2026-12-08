@@ -11,10 +11,11 @@ import SplitMarketplace from '@/components/marketing/SplitMarketplace';
 import CalculatorPreview from '@/components/marketing/CalculatorPreview';
 import MandiBulletin from '@/components/marketing/MandiBulletin';
 import MetricsSection from '@/components/marketing/MetricsSection';
+import PlatformPillars from '@/components/marketing/PlatformPillars';
 import TestimonialsCarousel from '@/components/marketing/TestimonialsCarousel';
 import FinalCta from '@/components/marketing/FinalCta';
 import { getFeaturedProducts, getProducts } from '@/services/catalogService';
-import { getFeaturedBrands, getMarketRates, getSuppliers } from '@/services/platformService';
+import { getBrands, getFeaturedBrands, getMarketRates, getSuppliers } from '@/services/platformService';
 import RequirementMatcher from '@/components/marketplace/RequirementMatcher';
 import ShortlistDrawer from '@/components/marketplace/ShortlistDrawer';
 
@@ -36,12 +37,15 @@ export default async function HomePage() {
   // data fetches must not be aborted by a prerender that finishes first.
   await connection();
 
-  const [products, brands, rates, allProducts, suppliers] = await Promise.all([
+  const [products, brands, rates, allProducts, suppliers, allBrands] = await Promise.all([
     getFeaturedProducts(),
     getFeaturedBrands(),
     getMarketRates(),
     getProducts({}),
     getSuppliers(),
+    // The full brand list, so the Directory section's "mill & brand
+    // references" figure is counted here rather than hard-coded.
+    getBrands(),
   ]);
 
   const matcherSuppliers = suppliers.map((s) => ({
@@ -93,6 +97,11 @@ export default async function HomePage() {
       <main className="pt-20">
         <MegaSearch />
 
+        {/* What the platform is — the 3-step journey, the four pillars and what
+            each audience gets after signing in. Sits directly under the search
+            box so a first-time visitor reads it before any product strip. */}
+        <PlatformPillars />
+
         <section className="ss-container pb-10" aria-label="Requirement Matcher">
           <RequirementMatcher
             products={allProducts}
@@ -110,7 +119,11 @@ export default async function HomePage() {
         <SplitMarketplace products={products} />
         <CalculatorPreview />
         <MandiBulletin />
-        <MetricsSection />
+        <MetricsSection
+          catalogueItems={allProducts.length}
+          brandReferences={allBrands.length}
+          stockistListings={suppliers.length}
+        />
         <TestimonialsCarousel />
         <FinalCta />
       </main>

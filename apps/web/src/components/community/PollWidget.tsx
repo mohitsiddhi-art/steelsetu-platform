@@ -85,9 +85,9 @@ export default function PollWidget({ initialPoll }: { initialPoll: CommunityPoll
 
       <div className="flex items-center justify-between text-[11px] text-slate-400 pt-3 border-t border-white/5">
         <span className="flex items-center gap-1.5 font-mono">
-          <Users size={14} className="text-slate-500" /> {poll.totalVotes} Burrabazar Traders Voted
+          <Users size={14} className="text-slate-500" /> {poll.totalVotes} {poll.totalVotes === 1 ? 'vote cast' : 'votes cast'}
         </span>
-        <span className="text-emerald-400 font-medium">Verified Mandi Opinion</span>
+        <span className="text-slate-400 font-medium">Community poll · indicative</span>
       </div>
     </div>
   );

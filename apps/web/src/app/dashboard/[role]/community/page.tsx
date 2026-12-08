@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import Link from 'next/link';
-import { Users, MessageSquare, ShieldCheck, ArrowRight, Flag, HelpCircle, ShoppingCart, FileWarning } from 'lucide-react';
+import { Users, ShieldCheck, ArrowRight, Flag, HelpCircle, ShoppingCart, FileWarning } from 'lucide-react';
 import { getCurrentProfile } from '@/services/userService';
 import { getCommunityGroups } from '@/services/platformService';
 import { getTechnicalQas, getBuyRequirements } from '@/services/communityService';
@@ -43,10 +43,6 @@ export default async function CommunityPage() {
   const questions = recentQas.slice(0, 3);
   const buys = recentBuys.slice(0, 3);
 
-  // Aggregates are computed from the real rows — never hard-coded.
-  const totalMembers = groups.reduce((sum, group) => sum + (group.memberCount || 0), 0);
-  const totalPosts = groups.reduce((sum, group) => sum + (group.postCount || 0), 0);
-
   return (
     <div className="ss-container py-8 sm:py-10">
       <PortalSectionHeader section="community" />
@@ -83,10 +79,15 @@ export default async function CommunityPage() {
           </Link>
         </div>
 
+        {/* Counts are the rows actually read by this page: the groups the desk
+            runs, and the public exchange threads it can read. The previous
+            "Members" and "Posts" tiles summed `community_groups.member_count`
+            and `post_count` — seeded values (2,640 / 4,820 / …) with no measured
+            membership behind them. */}
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <Stat icon={<Users className="h-4 w-4" />} label="Trade groups" value={groups.length} />
-          <Stat icon={<Users className="h-4 w-4" />} label="Members" value={totalMembers} />
-          <Stat icon={<MessageSquare className="h-4 w-4" />} label="Posts" value={totalPosts} />
+          <Stat icon={<HelpCircle className="h-4 w-4" />} label="Q&A threads" value={recentQas.length} />
+          <Stat icon={<ShoppingCart className="h-4 w-4" />} label="Open buy requirements" value={recentBuys.length} />
         </div>
       </div>
 

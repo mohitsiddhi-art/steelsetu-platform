@@ -40,7 +40,7 @@ const FOOTER_LINKS = [
       { href: '/products', label: 'All Products' },
       { href: '/suppliers', label: 'Suppliers' },
       { href: '/brands', label: 'Brands' },
-      { href: '/prices', label: 'Live Prices' },
+      { href: '/prices', label: 'Indicative Prices' },
       { href: '/compare', label: 'Compare Products' },
     ],
   },

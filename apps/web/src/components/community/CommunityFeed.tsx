@@ -70,20 +70,36 @@ export default function CommunityFeed() {
       item.vehicleType.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
+  // Per-room item counts, counted from the rows actually loaded for that room.
+  //
+  // This replaces `room.activeCount`, which rendered a "N Active Traders" figure
+  // for every room. That figure came from `community_groups.member_count` via a
+  // slug lookup that never matched (`mandi-rates-sentiment` vs a `buyers` /
+  // `logistics` slug set), so it fell through to `?? 0` and printed "0 Active
+  // Traders" on all four tabs — a number asserting a headcount that was neither
+  // measured nor even looked up. A count of the room's own rows is checkable
+  // against the list printed underneath it.
+  const roomCounts: Record<CommunityRoomId, number> = {
+    'mandi-rates-sentiment': 0,
+    'buy-rfq-exchange': filteredBuys.length,
+    'technical-qa-standards': filteredQas.length,
+    'logistics-transport': filteredLogistics.length,
+  };
+
   return (
     <div className="space-y-8">
       {/* Header */}
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-b border-white/10 pb-6">
         <div>
           <span className="px-2.5 py-1 rounded-md bg-blue-600/20 text-blue-400 border border-blue-500/30 text-[10px] font-mono font-bold uppercase tracking-wider">
-            Burrabazar Live Exchange
+            Burrabazar Trade Community
           </span>
-          <h2 className="text-xl md:text-2xl font-bold text-white mt-2">Active Trading Exchange & Mandi Feed</h2>
-          <p className="text-xs text-slate-400 mt-1">Community steel sentiment, buy requirements, BIS QA standards, and freight updates.</p>
+          <h2 className="text-xl md:text-2xl font-bold text-white mt-2">Community Exchange &amp; Mandi Discussions</h2>
+          <p className="text-xs text-slate-400 mt-1">Community steel sentiment, buy requirements, technical Q&amp;A and freight notes. Nothing here is a live price feed.</p>
         </div>
         <div className="flex items-center gap-2">
-          <span className="px-3 py-1 rounded-xl bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 text-xs font-mono font-bold flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" /> Live Feed Active
+          <span className="px-3 py-1 rounded-xl bg-slate-800/80 text-slate-300 border border-white/10 text-xs font-mono font-bold">
+            Indicative · not a live feed
           </span>
         </div>
       </div>
@@ -104,7 +120,9 @@ export default function CommunityFeed() {
             >
               <div className="flex items-center justify-between mb-2">
                 <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-ss-blue">
-                  {room.activeCount} Active Traders
+                  {roomCounts[room.id] > 0
+                    ? `${roomCounts[room.id]} ${roomCounts[room.id] === 1 ? 'post' : 'posts'}`
+                    : 'Sentiment thread'}
                 </span>
                 {isActive && <div className="w-2 h-2 rounded-full bg-blue-400 animate-pulse" />}
               </div>
@@ -139,22 +157,23 @@ export default function CommunityFeed() {
             <div className="lg:col-span-2 space-y-6">
               <div className="ss-glass rounded-2xl p-6 border border-white/10 space-y-4">
                 <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                  <TrendingUp size={16} className="text-ss-orange" /> Burrabazar Weekly Rolling Sentiment
+                  <TrendingUp size={16} className="text-ss-orange" /> Mandi sentiment — the desk&apos;s read
                 </h3>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  Traders report steady lifting in TMT 12mm and 16mm across Howrah and Dankuni foundation sites. Galvanized coil margins remain tight due to imported hot-rolled coil landing costs.
+                  A qualitative note on where the Burrabazar lanes stand, written by the trade desk.
+                  It is the desk&apos;s opinion, not a measured index — no price series sits behind it.
                 </p>
                 <div className="grid grid-cols-3 gap-4 pt-2">
                   <div className="p-3 bg-white/5 rounded-xl border border-white/5 text-center">
-                    <p className="text-[10px] text-slate-500 uppercase">TMT 12mm Trend</p>
+                    <p className="text-[10px] text-slate-500 uppercase">TMT 12mm — desk read</p>
                     <p className="text-sm font-extrabold text-emerald-400 font-mono mt-1">Firm</p>
                   </div>
                   <div className="p-3 bg-white/5 rounded-xl border border-white/5 text-center">
-                    <p className="text-[10px] text-slate-500 uppercase">PPGL Sheet Demand</p>
+                    <p className="text-[10px] text-slate-500 uppercase">PPGL demand — desk read</p>
                     <p className="text-sm font-extrabold text-ss-blue font-mono mt-1">High (PEB)</p>
                   </div>
                   <div className="p-3 bg-white/5 rounded-xl border border-white/5 text-center">
-                    <p className="text-[10px] text-slate-500 uppercase">Market Liquidity</p>
+                    <p className="text-[10px] text-slate-500 uppercase">Liquidity — desk read</p>
                     <p className="text-sm font-extrabold text-amber-400 font-mono mt-1">Stable</p>
                   </div>
                 </div>
@@ -173,7 +192,7 @@ export default function CommunityFeed() {
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
                 <Zap size={16} className="text-ss-blue" /> Commercial Buy Requirements & Spot Lifting
               </h3>
-              <span className="text-xs text-slate-400">Showing verified buyer inquiries</span>
+              <span className="text-xs text-slate-400">Posted by members — not independently verified</span>
             </div>
 
             <PostBuyRequirementForm onPosted={load} />
@@ -217,7 +236,7 @@ export default function CommunityFeed() {
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
                 <ShieldCheck size={16} className="text-emerald-400" /> Technical Q&A & BIS Standards (IS 1786 / IS 277)
               </h3>
-              <span className="text-xs text-slate-400">Expert peer-verified answers</span>
+              <span className="text-xs text-slate-400">Community answers — not a professional certification</span>
             </div>
 
             <AskQuestionForm onPosted={load} />
@@ -236,7 +255,7 @@ export default function CommunityFeed() {
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
                 <Truck size={16} className="text-ss-orange" /> Logistics, Trailer Freight & Yard Loading Updates
               </h3>
-              <span className="text-xs text-slate-400">Live Burrabazar & Dankuni dispatch status</span>
+              <span className="text-xs text-slate-400">Desk-posted freight notes</span>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

@@ -1,27 +1,38 @@
-import { Calculator, Factory, Layers, MessageCircle, Truck } from 'lucide-react';
+import { Calculator, Database, Factory, Layers, MessageCircle, Truck } from 'lucide-react';
 import CountUp from './CountUp';
 import Reveal from './Reveal';
+import { CALCULATOR_TOOLS } from '@/lib/tools';
 
 /**
- * Section 4 — "The Directory, Counted".
+ * "The Directory, Counted".
  *
- * Every figure on this section is countable in the live directory: the
- * mill-reference brands, the catalogue rows, the stockist listings and the
- * trade tools. Nothing here is an estimate, a projection or a brief's number —
- * if it cannot be counted, it does not belong on the page.
+ * Every figure here is counted from the live database and passed down from the
+ * homepage's own fetches — nothing is hard-coded. An earlier version carried a
+ * literal `83` for catalogue items while the live table held 71, and platform
+ * figures (10,000+ products, 500+ suppliers, 12,000+ buyers, 25+ cities) that
+ * were never derived from anything. The figures are now props so the number on
+ * screen cannot drift from the number in the table.
  *
- * The previous version carried platform figures (10,000+ products, 500+
- * suppliers, 12,000+ buyers, 25+ cities) and outcome percentages that were not
- * derived from the database. They were removed rather than rounded down.
+ * Props are required values, not optional: if a count cannot be produced the
+ * caller should not render a number, and a defaulted zero here would be exactly
+ * the "an absent value is not a zero" defect.
  */
-const DIRECTORY_METRICS = [
-  { value: 78, label: 'Mill & brand references', note: 'National, regional and local mills' },
-  { value: 83, label: 'Catalogue items', note: 'Sheets, coils, TMT, pipes and accessories' },
-  { value: 17, label: 'Stockist listings', note: 'Eastern India trade lanes' },
-  { value: 10, label: 'Trade calculators', note: 'Weight, GST, landed cost, gauge and more' },
-];
+export default function MetricsSection({
+  catalogueItems,
+  brandReferences,
+  stockistListings,
+}: {
+  catalogueItems: number;
+  brandReferences: number;
+  stockistListings: number;
+}) {
+  const DIRECTORY_METRICS = [
+    { value: brandReferences, label: 'Mill & brand references', note: 'National, regional and local mills' },
+    { value: catalogueItems, label: 'Catalogue items', note: 'Sheets, coils, TMT, pipes and accessories' },
+    { value: stockistListings, label: 'Directory listings', note: 'Mills, stockists and trade intermediaries' },
+    { value: CALCULATOR_TOOLS.length, label: 'Trade calculators', note: 'Weight, GST, landed cost, gauge and more' },
+  ];
 
-export default function MetricsSection() {
   return (
     <section
       data-layer="marketing"
@@ -35,8 +46,9 @@ export default function MetricsSection() {
             What Is Actually Listed Today
           </h2>
           <p className="mt-4 text-[0.92rem] leading-relaxed text-slate-400">
-            Counted from the live directory, not from a pitch deck. These four numbers move as the
-            directory moves — nothing here is rounded up.
+            Counted from the live directory, not from a pitch deck. These four numbers are read from
+            the database on every page load — nothing here is rounded up, and there is no figure for
+            buyers, members or traders, because there is no honest way to count one.
           </p>
         </Reveal>
 
@@ -60,43 +72,47 @@ export default function MetricsSection() {
           <Reveal>
             <div className="ss-glass relative h-full overflow-hidden rounded-3xl p-8 sm:p-10">
               <span className="ss-eyebrow inline-flex items-center gap-1.5 text-ss-blue">
-                <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-                How a requirement moves
+                <Database className="h-3.5 w-3.5" aria-hidden="true" />
+                Where each number comes from
               </span>
-              <ol className="mt-6 space-y-5">
+              <p className="mt-4 text-[0.88rem] leading-relaxed text-slate-400">
+                Each figure above is a live row count, printed with the table it is counted from —
+                so you can check it against the page it describes.
+              </p>
+              <ul className="mt-6 space-y-4">
                 {[
                   {
-                    icon: Layers,
-                    title: 'Post the specification',
-                    body: 'Size, grade, quantity and delivery city — one form, or straight to the desk on WhatsApp.',
+                    icon: Factory,
+                    label: 'Mill & brand references',
+                    body: `brands table — each one a mill or trade reference, not a dealership claim.`,
                   },
                   {
-                    icon: Factory,
-                    title: 'The desk quotes against mills it already buys from',
-                    body: 'Brand names appear as a mill reference. Steelsetu is an independent marketplace and is not an authorised dealer or channel partner of any brand listed.',
+                    icon: Layers,
+                    label: 'Catalogue items',
+                    body: 'products table — the rows the catalogue and every product page read.',
                   },
                   {
                     icon: Truck,
-                    title: 'Confirm and lift',
-                    body: 'Specifications are confirmed against the mill test certificate before dispatch. Rates shown anywhere on Steelsetu are indicative and exclude GST and freight.',
+                    label: 'Directory listings',
+                    body: 'suppliers table — mills, stockists and trade intermediaries.',
                   },
-                ].map((step, i) => (
-                  <li key={step.title} className="flex gap-4">
-                    <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ss-blue/15 text-[0.78rem] font-bold text-ss-blue">
-                      {i + 1}
+                  {
+                    icon: Calculator,
+                    label: 'Trade calculators',
+                    body: 'the calculator suite itself — every tool is open without a login.',
+                  },
+                ].map((row) => (
+                  <li key={row.label} className="flex gap-4">
+                    <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ss-blue/15 text-ss-blue">
+                      <row.icon className="h-4 w-4" aria-hidden="true" />
                     </span>
                     <span>
-                      <span className="flex items-center gap-2 text-[0.92rem] font-semibold text-white">
-                        <step.icon className="h-4 w-4 text-slate-400" aria-hidden="true" />
-                        {step.title}
-                      </span>
-                      <span className="mt-1 block text-[0.82rem] leading-relaxed text-slate-400">
-                        {step.body}
-                      </span>
+                      <span className="block text-[0.92rem] font-semibold text-white">{row.label}</span>
+                      <span className="mt-1 block text-[0.82rem] leading-relaxed text-slate-400">{row.body}</span>
                     </span>
                   </li>
                 ))}
-              </ol>
+              </ul>
             </div>
           </Reveal>
 

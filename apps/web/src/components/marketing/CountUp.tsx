@@ -12,6 +12,15 @@ import useInViewOnce from '@/lib/useInViewOnce';
  *
  * `prefers-reduced-motion` is honoured: the final value is written straight
  * to the DOM, with no tweening.
+ *
+ * THE RENDERED VALUE IS THE REAL VALUE. The counter used to start from a
+ * literal `0` in `useState`, which meant the server-rendered HTML — everything
+ * a crawler, a link preview or a reader without JavaScript sees — carried
+ * `0 Mill & brand references`, `0 Catalogue items`, and so on. A false zero is
+ * worse than a missing figure: it asserts the directory is empty. The state now
+ * initialises to `value`, so the true number is in the markup, and the tween
+ * only rewinds to zero when the section is genuinely below the fold at mount
+ * (i.e. when the reader is going to watch it count up anyway).
  */
 export default function CountUp({
   value,
@@ -30,16 +39,31 @@ export default function CountUp({
 }) {
   const ref = useRef<HTMLSpanElement | null>(null);
   const inView = useInViewOnce(ref);
-  const [display, setDisplay] = useState(0);
+  // Start at the real value so the server HTML is truthful.
+  const [display, setDisplay] = useState(value);
+  const started = useRef(false);
+  // Whether the element was already on screen at hydration. Captured in a
+  // mount effect that runs before the observer can fire.
+  const visibleAtMount = useRef(false);
 
   useEffect(() => {
-    if (!inView) return;
+    const el = ref.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    visibleAtMount.current = rect.top < window.innerHeight && rect.bottom > 0;
+  }, []);
+
+  useEffect(() => {
+    if (!inView || started.current) return;
+    started.current = true;
 
     const reduce =
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    if (reduce) {
+    // Already on screen when the page loaded: keep the true number on screen
+    // rather than rewinding it to zero and counting back up under the reader.
+    if (reduce || visibleAtMount.current) {
       setDisplay(value);
       return;
     }
