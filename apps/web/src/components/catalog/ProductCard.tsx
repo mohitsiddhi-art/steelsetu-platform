@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { SteelProduct } from '@/types/steel';
-import { formatInr, formatMm, formatTons } from '@/lib/format';
+import { formatMm, formatRate } from '@/lib/format';
 import { dispatchUnit, productBadge, unitLabel } from '@/lib/productDisplay';
 import { getApproxWeightPerPiece } from '@/lib/costEstimator';
 import RfqModal from '@/components/common/RfqModal';
@@ -109,7 +109,13 @@ export default function ProductCard({ product, categoryLabel }: ProductCardProps
           <span className="flex items-center gap-1.5 font-semibold">
             <Zap className="w-3.5 h-3.5" /> {badgeText}
           </span>
-          <span className="text-[10px] uppercase font-bold tracking-wider opacity-80">Verified</span>
+          {product.isVerified ? (
+            <span className="text-[10px] uppercase font-bold tracking-wider opacity-80">Verified</span>
+          ) : (
+            // A constant here was a status label the row did not carry: every
+            // card said "Verified" whatever `is_verified` held.
+            <span className="text-[10px] uppercase font-bold tracking-wider opacity-60">Mill reference</span>
+          )}
         </div>
 
         {/* Dimensional spec — the fields the catalogue actually carries. */}
@@ -149,10 +155,15 @@ export default function ProductCard({ product, categoryLabel }: ProductCardProps
             <div className="flex items-end justify-between gap-3 border-t border-slate-800/80 pt-3">
           <div>
             <div className="flex items-baseline gap-1">
+              {/* A row whose source publishes no rate reads "On request" — never
+                  ₹0. `rateOnRequest` is the row's own flag, and a non-positive
+                  value is treated the same way. */}
               <span className="text-xl font-extrabold font-mono text-white">
-                {formatInr(product.pricePerTonInr)}
+                {formatRate(product.pricePerTonInr, product.rateOnRequest)}
               </span>
-              <span className="text-[11px] text-slate-400 font-mono">/{unitLabel(product)}</span>
+              {!product.rateOnRequest && product.pricePerTonInr > 0 && (
+                <span className="text-[11px] text-slate-400 font-mono">/{unitLabel(product)}</span>
+              )}
             </div>
             <div className={`mt-1 flex items-center gap-1.5 text-[11px] font-medium ${stockTone}`}>
               <Package className="h-3.5 w-3.5" />
@@ -170,7 +181,7 @@ export default function ProductCard({ product, categoryLabel }: ProductCardProps
         <div className="mt-3 space-y-1">
           <div className="flex items-center gap-1.5 rounded-lg bg-blue-950/50 px-2 py-1.5 text-[10px] leading-tight text-blue-300 border border-blue-800/60 font-medium sm:py-2">
             <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-            <span>Risk Protection: Verified Mill-Edge / ISI Gauge — Avoid 8–12% under-gauge market loss.</span>
+            <span>Grade and gauge are checked against the mill test certificate before dispatch.</span>
           </div>
           <div className="flex items-start gap-1.5 rounded-lg bg-slate-950/80 px-2 py-1.5 text-[10px] leading-tight text-slate-400 border border-slate-800/80 sm:py-2">
             <span>* Approx. / Indicative ex-mill rates (exclusive of GST, freight, loading) — confirm before order.</span>

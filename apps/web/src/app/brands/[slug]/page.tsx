@@ -7,7 +7,7 @@ import SiteFooter from '@/components/layout/SiteFooter';
 import WhatsAppButton from '@/components/catalog/WhatsAppButton';
 import { getBrandBySlug } from '@/services/platformService';
 import { getProducts, CATEGORY_LABELS } from '@/services/catalogService';
-import { formatInr } from '@/lib/format';
+import { formatRate } from '@/lib/format';
 import { ArrowLeft, Factory, Layers, MapPin, Ruler, ScrollText } from 'lucide-react';
 
 interface BrandDetailProps {
@@ -267,11 +267,11 @@ export default async function BrandDetailPage({ params }: BrandDetailProps) {
                       {CATEGORY_LABELS[p.category] ?? p.category}
                       {p.grade ? ` · ${p.grade}` : ''}
                     </p>
-                    {typeof p.pricePerTonInr === 'number' && (
-                      <p className="mt-2 text-sm font-semibold text-ss-orange">
-                        {formatInr(p.pricePerTonInr)} / MT
-                      </p>
-                    )}
+                    <p className="mt-2 text-sm font-semibold text-ss-orange">
+                      {/* Never ₹0 for a row with no published rate. */}
+                      {formatRate(p.pricePerTonInr, p.rateOnRequest)}
+                      {!p.rateOnRequest && p.pricePerTonInr > 0 && ' / MT'}
+                    </p>
                     <p className="mt-1 text-[0.7rem] text-slate-500">
                       Indicative — excludes GST and freight
                     </p>

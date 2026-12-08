@@ -118,13 +118,18 @@ export interface SteelProduct {
   leadTimeDays?: number;
 }
 
-/** A product category plus its live catalogue count. */
+/**
+ * A product category plus its live catalogue count.
+ *
+ * `minPricePerTonInr` / `maxPricePerTonInr` are `null` when no row in the
+ * category publishes a rate — a null band is the honest answer, not a `0`.
+ */
 export interface SteelCategoryMeta {
   code: SteelCategory;
   label: string;
   productCount: number;
-  minPricePerTonInr: number;
-  maxPricePerTonInr: number;
+  minPricePerTonInr: number | null;
+  maxPricePerTonInr: number | null;
   totalStockTons: number;
 }
 
@@ -186,8 +191,16 @@ export interface CatalogStats {
   totalStockTons: number;
   categoryCount: number;
   brandCount: number;
-  minPricePerTonInr: number;
-  maxPricePerTonInr: number;
-  /** Volume-weighted average rate across the whole catalogue. */
-  averagePricePerTonInr: number;
+  /** Lowest published rate across the catalogue; `null` when nothing is priced. */
+  minPricePerTonInr: number | null;
+  /** Highest published rate across the catalogue; `null` when nothing is priced. */
+  maxPricePerTonInr: number | null;
+  /**
+   * Volume-weighted average rate, computed over the **priced** rows only.
+   * `null` when no row publishes a rate. Rows with no rate are excluded from the
+   * band entirely rather than folded in as zeros.
+   */
+  averagePricePerTonInr: number | null;
+  /** How many rows the band above was computed from — the coverage count. */
+  pricedProductCount: number;
 }

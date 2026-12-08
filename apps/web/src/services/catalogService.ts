@@ -699,17 +699,22 @@ export async function getCategories(): Promise<SteelCategoryMeta[]> {
   const all = await getProducts({});
   const buckets = new Map<
     SteelCategory,
-    { count: number; min: number; max: number; stock: number }
+    { count: number; priced: number; min: number; max: number; stock: number }
   >();
 
   for (const p of all) {
     const code = p.category;
-    const price = p.pricePerTonInr;
     const stock = p.inventoryTons;
-    const b = buckets.get(code) ?? { count: 0, min: Infinity, max: -Infinity, stock: 0 };
+    const b = buckets.get(code) ?? { count: 0, priced: 0, min: Infinity, max: -Infinity, stock: 0 };
     b.count += 1;
-    b.min = Math.min(b.min, price);
-    b.max = Math.max(b.max, price);
+    // Only rows that actually publish a rate contribute to the rate band. A row
+    // whose source publishes no price reaches here as `0`, and folding that zero
+    // in made the band read "₹0–₹84,000".
+    if (!p.rateOnRequest && p.pricePerTonInr > 0) {
+      b.priced += 1;
+      b.min = Math.min(b.min, p.pricePerTonInr);
+      b.max = Math.max(b.max, p.pricePerTonInr);
+    }
     b.stock += stock;
     buckets.set(code, b);
   }
@@ -720,8 +725,8 @@ export async function getCategories(): Promise<SteelCategoryMeta[]> {
       code,
       label: CATEGORY_LABELS[code] ?? code,
       productCount: b.count,
-      minPricePerTonInr: b.min,
-      maxPricePerTonInr: b.max,
+      minPricePerTonInr: b.priced > 0 ? b.min : null,
+      maxPricePerTonInr: b.priced > 0 ? b.max : null,
       totalStockTons: b.stock,
     };
   });
@@ -803,15 +808,17 @@ export async function getCatalogStats(): Promise<CatalogStats> {
       totalStockTons: 0,
       categoryCount: 0,
       brandCount: 0,
-      minPricePerTonInr: 0,
-      maxPricePerTonInr: 0,
-      averagePricePerTonInr: 0,
+      minPricePerTonInr: null,
+      maxPricePerTonInr: null,
+      averagePricePerTonInr: null,
+      pricedProductCount: 0,
     };
   }
 
   const categories = new Set<string>();
   const brands = new Set<string>();
   let totalStock = 0;
+  let priced = 0;
   let min = Infinity;
   let max = -Infinity;
   let weightedSum = 0;
@@ -821,6 +828,10 @@ export async function getCatalogStats(): Promise<CatalogStats> {
     categories.add(p.category);
     if (p.brand) brands.add(p.brand);
     totalStock += p.inventoryTons;
+    // Unpriced rows are excluded from the band rather than folded in as zeros:
+    // they are counted in `totalProducts` but not in `pricedProductCount`.
+    if (p.rateOnRequest || !(p.pricePerTonInr > 0)) continue;
+    priced += 1;
     min = Math.min(min, p.pricePerTonInr);
     max = Math.max(max, p.pricePerTonInr);
     weightedSum += p.pricePerTonInr * p.inventoryTons;
@@ -832,9 +843,10 @@ export async function getCatalogStats(): Promise<CatalogStats> {
     totalStockTons: totalStock,
     categoryCount: categories.size,
     brandCount: brands.size,
-    minPricePerTonInr: min,
-    maxPricePerTonInr: max,
-    averagePricePerTonInr: weight > 0 ? weightedSum / weight : 0,
+    minPricePerTonInr: priced > 0 ? min : null,
+    maxPricePerTonInr: priced > 0 ? max : null,
+    averagePricePerTonInr: weight > 0 ? weightedSum / weight : null,
+    pricedProductCount: priced,
   };
 }
 

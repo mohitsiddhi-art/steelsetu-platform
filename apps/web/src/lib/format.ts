@@ -18,14 +18,52 @@ const DECIMAL = new Intl.NumberFormat('en-IN', {
   maximumFractionDigits: 2,
 });
 
-/** Format a rupee amount without decimals — ₹1,45,000 */
-export function formatInr(value: number): string {
+/**
+ * What an absent value renders as.
+ *
+ * A missing figure is the *absence of an answer*, and `0` asserts the opposite —
+ * that the answer is known and is nothing. Every formatter below returns this
+ * (or `RATE_ON_REQUEST`) rather than a zero, and the services must not flatten a
+ * null to `0` on the way here.
+ */
+export const ABSENT = '—';
+
+/** What a row with no published rate renders as. */
+export const RATE_ON_REQUEST = 'On request';
+
+/** Format a rupee amount without decimals — ₹1,45,000. A null renders as `—`. */
+export function formatInr(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return ABSENT;
   return `₹${INR.format(Math.round(value))}`;
 }
 
-/** Format a rupee amount with paise — ₹1,45,000.00 */
-export function formatInrPrecise(value: number): string {
+/** Format a rupee amount with paise — ₹1,45,000.00. A null renders as `—`. */
+export function formatInrPrecise(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return ABSENT;
   return `₹${INR_PRECISE.format(value)}`;
+}
+
+/**
+ * A published **rate**, or "On request".
+ *
+ * This is the formatter for a price a *buyer reads off a listing*. It exists
+ * because `formatInr(0)` used to print `₹0` for the master-catalogue rows whose
+ * source publishes no rate — one surface (the detail page) honoured the row's
+ * own `rateOnRequest` flag while the cards beside it printed a zero. Pass the
+ * row's flag; a non-positive or missing value is treated as "no rate published".
+ *
+ * Not for arithmetic results: a calculator's `0` freight is a real zero. Those
+ * callers keep using `formatInr`.
+ */
+export function formatRate(
+  value: number | null | undefined,
+  onRequest = false
+): string {
+  if (onRequest) return RATE_ON_REQUEST;
+  if (value === null || value === undefined || !Number.isFinite(value) || value <= 0) {
+    return RATE_ON_REQUEST;
+  }
+  return formatInr(value);
 }
 
 /**
@@ -33,18 +71,41 @@ export function formatInrPrecise(value: number): string {
  *
  * Sub-tonne figures keep more decimals: a single 12 m bar weighs 0.0107 MT,
  * and rounding that to one decimal would print a flat "0.0".
+ *
+ * A tonnage of `0` is a real quantity (nothing in stock), so it is *not*
+ * replaced by the absent marker.
  */
 export function formatTons(value: number): string {
-  if (!Number.isFinite(value)) return '0';
+  if (!Number.isFinite(value)) return ABSENT;
   if (Number.isInteger(value)) return String(value);
 
   const decimals = Math.abs(value) < 1 ? 4 : 1;
   return String(Number(value.toFixed(decimals)));
 }
 
-/** Format a dimension in mm as a friendly string — 1060mm, 0.6mm */
-export function formatMm(value: number): string {
+/**
+ * Format a dimension in mm as a friendly string — 1060mm, 0.6mm.
+ *
+ * A missing dimension, or a `0` (which no real section has — there is no
+ * 0 mm thick sheet), renders as `—`. Before this, a null coerced to `0` in the
+ * mapper printed `0mm` in 87 cells on `/products`.
+ */
+export function formatMm(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value) || value <= 0) {
+    return ABSENT;
+  }
   return `${DECIMAL.format(value)}mm`;
+}
+
+/**
+ * Join dimension parts for a compact "0.6mm × 1060mm" cell, dropping the parts
+ * the row does not carry and falling back to `—` when it carries none.
+ */
+export function formatDims(...values: (number | null | undefined)[]): string {
+  const parts = values
+    .filter((v): v is number => v !== null && v !== undefined && Number.isFinite(v) && v > 0)
+    .map((v) => `${DECIMAL.format(v)}mm`);
+  return parts.length > 0 ? parts.join(' × ') : ABSENT;
 }
 
 /**

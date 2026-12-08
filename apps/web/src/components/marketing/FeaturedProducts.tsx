@@ -8,7 +8,7 @@ import {
   Ruler,
 } from 'lucide-react';
 import { SteelProduct } from '@/types/steel';
-import { formatInr, formatMm, formatTons } from '@/lib/format';
+import { ABSENT, RATE_ON_REQUEST, formatDims, formatInr, formatMm, formatTons } from '@/lib/format';
 import { dispatchUnit, unitLabel } from '@/lib/productDisplay';
 import ProductTile from '@/components/catalog/ProductTile';
 import Reveal from './Reveal';
@@ -88,7 +88,7 @@ export default function FeaturedProducts({
             const waMessage = [
               `Hi Singhi Enterprises, I am interested in ${product.name}`,
               `(${[product.brand, product.grade, formatMm(product.thicknessMm)]
-                .filter(Boolean)
+                .filter((part) => Boolean(part) && part !== ABSENT)
                 .join(', ')})`,
               `Please share the best bulk rate for Burrabazar delivery.`,
             ].join(' ');
@@ -138,7 +138,7 @@ export default function FeaturedProducts({
                       <Spec
                         icon={<Ruler className="h-3.5 w-3.5" aria-hidden="true" />}
                         label="Size / Thickness"
-                        value={`${formatMm(product.thicknessMm)} × ${formatMm(product.widthMm)}`}
+                        value={formatDims(product.thicknessMm, product.widthMm)}
                       />
                       <Spec
                         icon={<Package className="h-3.5 w-3.5" aria-hidden="true" />}
@@ -181,12 +181,19 @@ export default function FeaturedProducts({
                       )}
 
                       <p className="ss-tabular mt-2 text-[1.05rem] font-bold text-white">
-                        {priceMin === priceMax
-                          ? formatInr(priceMin)
-                          : `${formatInr(priceMin)} – ${formatInr(priceMax)}`}
-                        <span className="ml-1 text-[0.7rem] font-medium text-slate-500">
-                          / {unitLabel(product)}
-                        </span>
+                        {/* No published rate → "On request", never ₹0. */}
+                        {product.rateOnRequest || !(priceMin > 0) ? (
+                          RATE_ON_REQUEST
+                        ) : priceMin === priceMax ? (
+                          formatInr(priceMin)
+                        ) : (
+                          `${formatInr(priceMin)} – ${formatInr(priceMax)}`
+                        )}
+                        {!(product.rateOnRequest || !(priceMin > 0)) && (
+                          <span className="ml-1 text-[0.7rem] font-medium text-slate-500">
+                            / {unitLabel(product)}
+                          </span>
+                        )}
                       </p>
 
                       <div className="mt-4 flex gap-2">

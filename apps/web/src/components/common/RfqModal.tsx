@@ -134,7 +134,7 @@ export default function RfqModal({ product, onClose }: RfqModalProps) {
             <div className="p-3 bg-blue-950/40 border border-blue-800/60 rounded-xl text-xs text-blue-300 flex items-start gap-2.5">
               <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <div>
-                <span className="font-semibold text-white">Risk Protection Guaranteed:</span> Verified Mill-Edge / ISI Gauge. Avoid 8–12% under-gauge market loss with certified test certificates.
+                <span className="font-semibold text-white">Mill test certificate:</span> grade, gauge and heat number are confirmed against the certificate before dispatch.
               </div>
             </div>
 

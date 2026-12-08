@@ -1,5 +1,5 @@
 import { SteelProduct } from '@/types/steel';
-import { formatMm } from '@/lib/format';
+import { ABSENT, formatMm } from '@/lib/format';
 
 /**
  * Fallback business number, used when `NEXT_PUBLIC_WHATSAPP_NUMBER` is not
@@ -64,7 +64,7 @@ export function buildProductMessage(product: SteelProduct): string {
       `${formatMm(product.thicknessMm)}`,
       product.grade,
     ]
-      .filter(Boolean)
+      .filter((part) => Boolean(part) && part !== ABSENT)
       .join(', ')})`,
   ];
 

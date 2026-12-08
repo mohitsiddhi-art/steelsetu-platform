@@ -197,6 +197,16 @@ export default function CommunityFeed() {
 
             <PostBuyRequirementForm onPosted={load} />
 
+            {filteredBuys.length === 0 && (
+              <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-8 text-center">
+                <p className="text-sm font-semibold text-slate-200">No buy requirements posted yet.</p>
+                <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-slate-400">
+                  Post one above and the trade desk will match it against the catalogue — or send the
+                  specification straight to the desk on WhatsApp +91 98830 51500.
+                </p>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {filteredBuys.map((buy) => (
                 <div key={buy.id} className="ss-glass rounded-2xl p-5 border border-white/10 flex flex-col justify-between gap-4">
@@ -241,6 +251,16 @@ export default function CommunityFeed() {
 
             <AskQuestionForm onPosted={load} />
 
+            {filteredQas.length === 0 && (
+              <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-8 text-center">
+                <p className="text-sm font-semibold text-slate-200">No questions asked yet.</p>
+                <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-slate-400">
+                  Ask the first one above — grade, standard or site context helps the desk answer
+                  precisely.
+                </p>
+              </div>
+            )}
+
             <div className="space-y-4">
               {filteredQas.map((qa) => (
                 <QuestionCard key={qa.id} item={qa} onAnswered={load} />
@@ -257,6 +277,16 @@ export default function CommunityFeed() {
               </h3>
               <span className="text-xs text-slate-400">Desk-posted freight notes</span>
             </div>
+
+            {filteredLogistics.length === 0 && (
+              <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-8 text-center">
+                <p className="text-sm font-semibold text-slate-200">No freight notes posted yet.</p>
+                <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-slate-400">
+                  Lane rates and loading availability are posted here by the desk as they are
+                  confirmed. For a specific lane today, ask on WhatsApp +91 98830 51500.
+                </p>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {filteredLogistics.map((log) => (

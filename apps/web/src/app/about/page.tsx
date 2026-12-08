@@ -32,7 +32,7 @@ export default function AboutPage() {
             Our roots are deeply embedded in the mercantile traditions of Kolkata. As a life member of the Shree Burrabazar Lohapatty Seva Samity, Singhi Enterprises upholds the highest standards of fair weights, transparent mill test certificates, and ethical trade practices.
           </p>
           <p>
-            We bring transparency, verified quality, and data-driven insights to the steel trading industry, replacing opaque networks with digital precision, guaranteed MTC traceability, and prompt dispute resolution.
+            We bring transparency, verified quality, and data-driven insights to the steel trading industry, replacing opaque networks with digital precision, mill test certificate traceability, and prompt dispute resolution.
           </p>
         </div>
       </main>

@@ -5,7 +5,7 @@ import { notFound } from 'next/navigation';
 import Navbar from '@/components/layout/Navbar';
 import { getProductBySlugOrId, getProducts, CATEGORY_LABELS } from '@/services/catalogService';
 import { SteelProduct } from '@/types/steel';
-import { formatInr, formatMm, formatSpecValue, formatTons, humanizeSpecKey } from '@/lib/format';
+import { formatInr, formatMm, formatRate, formatSpecValue, formatTons, humanizeSpecKey } from '@/lib/format';
 import { dispatchUnit, unitLabel } from '@/lib/productDisplay';
 import RfqModal from '@/components/catalog/ProductDetailRfq';
 import ProductTile from '@/components/catalog/ProductTile';
@@ -373,8 +373,10 @@ function RelatedCard({ product }: { product: SteelProduct }) {
       </div>
       <div className="mt-1 font-mono text-[10px] text-slate-500">{product.sku}</div>
       <div className="mt-2 font-mono text-sm font-bold text-white">
-        {formatInr(product.pricePerTonInr)}
-        <span className="ml-1 text-[10px] font-normal text-slate-500">/ {unitLabel(product)}</span>
+        {formatRate(product.pricePerTonInr, product.rateOnRequest)}
+        {!product.rateOnRequest && product.pricePerTonInr > 0 && (
+          <span className="ml-1 text-[10px] font-normal text-slate-500">/ {unitLabel(product)}</span>
+        )}
       </div>
     </Link>
   );

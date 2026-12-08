@@ -116,7 +116,10 @@ export function productBadge(product: SteelProduct): ProductBadge {
 
   if (category === 'CR_COIL') return { text: 'CR Bright Annealed', tone: TONE.mill };
 
-  return { text: 'ISI Certified Mill Stock', tone: TONE.mill };
+  // A row that matched no coating or grade branch is a mill reference, not a
+  // certified product. The old fallback stamped every such row "ISI Certified
+  // Mill Stock" — a status label the row's own columns never carried.
+  return { text: 'Mill Stock', tone: TONE.mill };
 }
 
 /**

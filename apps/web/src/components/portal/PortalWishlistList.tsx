@@ -7,7 +7,7 @@ import { Loader2, Trash2 } from 'lucide-react';
 import { removeFromWishlistAction } from '@/app/actions/portalActions';
 import { usePortalLang } from '@/components/portal/PortalLangProvider';
 import { FORM_COPY, WISHLIST_COPY } from '@/lib/portalCopy';
-import { formatDateTime, formatInr, formatTons } from '@/lib/format';
+import { ABSENT, formatDateTime, formatRate, formatTons } from '@/lib/format';
 import type { SteelProduct } from '@/types/steel';
 import type { WishlistItem } from '@/types/platform';
 
@@ -77,7 +77,7 @@ export default function PortalWishlistList({
             {/* Rate + stock */}
             <div className="shrink-0 text-left sm:text-right">
               <p className="ss-tabular text-[1.05rem] font-extrabold leading-none text-ss-text">
-                {product ? formatInr(product.pricePerTonInr) : '—'}
+                {product ? formatRate(product.pricePerTonInr, product.rateOnRequest) : ABSENT}
                 <span className="ml-1 text-[0.7rem] font-semibold text-ss-muted">
                   {t('/ MT', '/ मीट्रिक टन')}
                 </span>

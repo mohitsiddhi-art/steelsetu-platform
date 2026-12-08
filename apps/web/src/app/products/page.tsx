@@ -13,7 +13,7 @@ import {
 import RequirementMatcher from '@/components/marketplace/RequirementMatcher';
 import ShortlistDrawer from '@/components/marketplace/ShortlistDrawer';
 import { CatalogSort, SteelCategory } from '@/types/steel';
-import { formatInr, formatTons } from '@/lib/format';
+import { ABSENT, formatInr, formatTons } from '@/lib/format';
 import { Boxes, IndianRupee, Layers, Package } from 'lucide-react';
 
 export const metadata: Metadata = {
@@ -123,7 +123,7 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
             icon={<Boxes className="h-4 w-4 text-blue-400" />}
             label="Active SKUs"
             value={String(stats.totalProducts)}
-            sub="mill-verified listings"
+            sub="listings in the catalogue"
           />
           <StatCard
             icon={<Package className="h-4 w-4 text-emerald-400" />}
@@ -140,8 +140,18 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
           <StatCard
             icon={<IndianRupee className="h-4 w-4 text-cyan-400" />}
             label="Rate Band"
-            value={`${formatInr(stats.minPricePerTonInr)}–${formatInr(stats.maxPricePerTonInr)}`}
-            sub={`avg ${formatInr(stats.averagePricePerTonInr)}/MT`}
+            // The band is computed over the rows that publish a rate. When none
+            // do it reads "—", never "₹0–₹0".
+            value={
+              stats.pricedProductCount > 0
+                ? `${formatInr(stats.minPricePerTonInr)}–${formatInr(stats.maxPricePerTonInr)}`
+                : ABSENT
+            }
+            sub={
+              stats.pricedProductCount > 0
+                ? `avg ${formatInr(stats.averagePricePerTonInr)}/MT · ${stats.pricedProductCount} priced`
+                : 'no published rates yet'
+            }
           />
         </section>
 
