@@ -28,6 +28,11 @@ export default function AboutPage() {
           <p>
             Steelsetu is a cinematic B2B marketplace bridging the gap between India&apos;s industrial heartland in Eastern India and procurement teams across the country. Operating directly out of the historic trading hub of Burrabazar, Kolkata, we combine three decades of offline steel brokerage experience with cutting-edge digital procurement workflows.
           </p>
+          {/* Founder-confirmed and kept deliberately: Singhi Enterprises'
+              life membership of the Shree Burrabazar Lohapatty Seva Samity. It
+              is a factual statement about the business — not a certification,
+              dealership or authorisation claim — so a copy-credibility pass must
+              not strip it. Verified by Mohit on 2026-12-08. */}
           <p>
             Our roots are deeply embedded in the mercantile traditions of Kolkata. As a life member of the Shree Burrabazar Lohapatty Seva Samity, Singhi Enterprises upholds the highest standards of fair weights, transparent mill test certificates, and ethical trade practices.
           </p>
