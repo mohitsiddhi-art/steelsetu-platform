@@ -53,6 +53,12 @@ export interface Database {
           price_range_min_per_ton_inr: number | null;
           price_range_max_per_ton_inr: number | null;
           lead_time_days: number | null;
+          /**
+           * How the rate is quoted: `'MT'` (per tonne — the default for every
+           * pre-existing row) or `'unit'` (per the row's own `uom`, e.g. /Box,
+           * /Pc, /Kg). Added by migration 033.
+           */
+          price_basis: string;
         };
         Insert: {
           id?: string;
@@ -87,6 +93,8 @@ export interface Database {
           price_range_min_per_ton_inr?: number | null;
           price_range_max_per_ton_inr?: number | null;
           lead_time_days?: number | null;
+          /** `'MT'` (default) or `'unit'`. See the Row type. */
+          price_basis?: string;
         };
         Update: Partial<Database['public']['Tables']['products']['Insert']>;
         Relationships: [];

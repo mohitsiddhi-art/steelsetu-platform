@@ -487,10 +487,15 @@ function toProduct(row: ProductRowExt): SteelProduct {
     description: row.description ?? undefined,
     imageUrl: row.image_url ?? undefined,
     uom: row.uom ?? undefined,
-    // Every row in the `products` table is quoted per tonne, whatever its
-    // dispatch unit (`uom`) happens to be — so the unit shown beside the rate,
-    // the stock and the MOQ comes from this, not from `uom`.
-    priceBasis: 'MT',
+    // How the rate is quoted. `price_basis` is the row's own declaration:
+    // `'MT'` (per tonne — the default, and what all 71 pre-existing rows carry)
+    // or `'unit'` (per the row's own `uom`, e.g. /Box, /Pc, /Kg). Falling back
+    // to `'MT'` keeps every row that predates the column exactly as it was.
+    //
+    // Deriving this from `uom` instead would be wrong: 25 existing rows carry
+    // `uom = 'PCS'` (MS angles/channels, GI sheets, TMT, PPGL) and are
+    // deliberately tonnage-priced with `PCS` only as the dispatch unit.
+    priceBasis: row.price_basis === 'unit' ? 'unit' : 'MT',
     specifications: specs,
     stockUpdatedAt: row.stock_updated_at ?? undefined,
     brandId: row.brand_id ?? undefined,
