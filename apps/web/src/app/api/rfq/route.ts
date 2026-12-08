@@ -3,6 +3,7 @@ import { addRfq, getAllRfqs } from '@/services/rfqService';
 import { getProductById } from '@/services/catalogService';
 import { getStaffIdentity } from '@/services/authService';
 import { createSupabaseServerClient } from '@/lib/supabaseServer';
+import { RATE_LIMITS, checkRateLimit, clientIpFromHeaders } from '@/lib/rateLimit';
 
 /**
  * Resolve the signed-in buyer's `auth.users.id`, if there is one.
@@ -45,6 +46,23 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  // The inquiry form is public, so cap the submissions one address can make.
+  // Unlike the sign-in buckets this one is deliberately NOT cleared on
+  // success: the point is to bound how many rows one address can add, not to
+  // forgive a typo. See `lib/rateLimit` for the in-memory caveat.
+  const throttleKey = `rfq:${clientIpFromHeaders(request.headers)}`;
+  const verdict = checkRateLimit(throttleKey, RATE_LIMITS.rfq);
+
+  if (!verdict.ok) {
+    return NextResponse.json(
+      { error: 'Too many inquiries from this connection. Please try again later.' },
+      {
+        status: 429,
+        headers: { 'Retry-After': String(verdict.retryAfterSeconds ?? 60) },
+      }
+    );
+  }
+
   try {
     const body = await request.json();
     const { buyerName, companyName, gstNumber, tons, productId, pincode, customSpecs } = body;

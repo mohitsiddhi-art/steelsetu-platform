@@ -151,6 +151,10 @@ export const VALIDATION_COPY = {
     en: 'We could not create your account just now. Please try again.',
     hi: 'हम अभी आपका खाता नहीं बना सके। कृपया पुनः प्रयास करें।',
   },
+  tooManyAttempts: {
+    en: 'Too many attempts from this connection. Please wait a few minutes and try again.',
+    hi: 'इस कनेक्शन से बहुत अधिक प्रयास हुए। कृपया कुछ मिनट रुककर पुनः प्रयास करें।',
+  },
   signInFailed: {
     en: 'We could not sign you in just now. Please try again.',
     hi: 'हम अभी आपको साइन इन नहीं कर सके। कृपया पुनः प्रयास करें।',

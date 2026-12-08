@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { LogIn, ShieldAlert, Loader2 } from 'lucide-react';
+import { safeNextPath } from '@/lib/safeNext';
 
 /**
  * Admin/staff ERP sign-in.
@@ -12,6 +13,16 @@ import { LogIn, ShieldAlert, Loader2 } from 'lucide-react';
  * signed HttpOnly session cookie, and we send the browser back to where they
  * were headed (the `next` query param the guard remembers), defaulting to
  * the portal for the role.
+ *
+ * The redirect target goes through `safeNextPath`, which accepts only a
+ * same-origin absolute path. A bare `next.startsWith('/')` check — what this
+ * page used to do — lets `//evil.example` and `/\evil.example` through, and
+ * both read as local paths while sending the browser (and a just-minted
+ * session) to another origin.
+ *
+ * The endpoint is rate limited by IP with exponential backoff; a 429 carries
+ * `Retry-After`, which is surfaced to the user rather than swallowed as a
+ * generic failure.
  */
 
 export default function AdminLoginPage() {
@@ -41,13 +52,13 @@ export default function AdminLoginPage() {
         } | null;
 
         // If they were redirected from a specific portal page, go back there;
-        // otherwise land on the top of that role's portal.
-        const destination =
-          next && next.startsWith('/')
-            ? next
-            : data?.role === 'staff'
-              ? '/staff'
-              : '/admin';
+        // otherwise land on the top of that role's portal. `safeNextPath`
+        // rejects `//host` and `/\host`, which both read as local paths but
+        // send the browser to another origin.
+        const destination = safeNextPath(
+          next,
+          data?.role === 'staff' ? '/staff' : '/admin'
+        );
 
         window.location.assign(destination);
         return;
@@ -56,6 +67,19 @@ export default function AdminLoginPage() {
       const body = (await res.json().catch(() => null)) as {
         error?: string;
       } | null;
+
+      // A lockout is actionable information — tell them how long to wait
+      // instead of presenting it as another wrong-password attempt.
+      if (res.status === 429) {
+        const retryAfter = Number(res.headers.get('Retry-After') ?? '');
+        setError(
+          Number.isFinite(retryAfter) && retryAfter > 0
+            ? `Too many attempts. Try again in ${Math.ceil(retryAfter / 60)} minute(s).`
+            : 'Too many attempts. Please wait a few minutes and try again.'
+        );
+        return;
+      }
+
       setError(body?.error ?? 'Sign-in failed. Please try again.');
     } catch {
       setError('Could not reach the server. Please try again.');

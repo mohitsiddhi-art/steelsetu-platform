@@ -1,8 +1,10 @@
 'use server';
 
+import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { createSupabaseServerClient } from '@/lib/supabaseServer';
 import { isPlausibleEmail } from '@/lib/email';
+import { RATE_LIMITS, checkRateLimit, clearRateLimit, clientIpFromHeaders } from '@/lib/rateLimit';
 
 /**
  * True when Supabase refused the request *only* because the account's email has
@@ -40,6 +42,12 @@ function isEmailNotConfirmed(
  * The server client sends the signed-in user's own JWT, so the insert is
  * evaluated as `authenticated` and the "Owner insert on user_profiles"
  * policy applies. No service-role key is involved anywhere.
+ *
+ * Both actions are rate limited per client address with exponential backoff
+ * (`lib/rateLimit`), because an unlimited sign-in action is an online password
+ * oracle and an unlimited sign-up action is free account farming. The bucket is
+ * cleared on success so a legitimate user who mistyped is not left part-way to
+ * a lockout.
  */
 
 /** The outcome the form renders back to the browser. */
@@ -69,6 +77,11 @@ export interface SignUpInput {
  * home for anything the app trusts.
  */
 export async function signUpAction(input: SignUpInput): Promise<AuthActionResult> {
+  const signUpKey = `portal-signup:${clientIpFromHeaders(await headers())}`;
+  if (!checkRateLimit(signUpKey, RATE_LIMITS.portalSignUp).ok) {
+    return { ok: false, message: 'tooManyAttempts' };
+  }
+
   const email = input.email.trim().toLowerCase();
   const firstName = input.firstName.trim();
   const lastName = input.lastName.trim();
@@ -164,6 +177,7 @@ export async function signUpAction(input: SignUpInput): Promise<AuthActionResult
     }
   }
 
+  clearRateLimit(signUpKey);
   return { ok: true, role };
 }
 
@@ -177,6 +191,11 @@ export async function signInAction(
   email: string,
   password: string
 ): Promise<AuthActionResult> {
+  const signInKey = `portal-signin:${clientIpFromHeaders(await headers())}`;
+  if (!checkRateLimit(signInKey, RATE_LIMITS.portalSignIn).ok) {
+    return { ok: false, message: 'tooManyAttempts' };
+  }
+
   const trimmed = email.trim().toLowerCase();
 
   if (!isPlausibleEmail(trimmed)) {
@@ -199,6 +218,10 @@ export async function signInAction(
     }
     return { ok: false, message: 'credentialsRejected' };
   }
+
+  // Correct credentials: forget the failed attempts so the next typo starts
+  // from a clean window.
+  clearRateLimit(signInKey);
 
   const { data: claims } = await supabase.auth.getClaims();
 

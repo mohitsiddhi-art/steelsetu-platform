@@ -5,6 +5,7 @@ import { ShieldCheck } from 'lucide-react';
 import LoginForm from './LoginForm';
 import { getStaffIdentity } from '@/services/authService';
 import SteelsetuLogo from '@/components/brand/SteelsetuLogo';
+import { safeNextPath } from '@/lib/safeNext';
 
 /**
  * Staff sign-in.
@@ -13,27 +14,6 @@ import SteelsetuLogo from '@/components/brand/SteelsetuLogo';
  * time.
  */
 export const instant = false;
-
-/**
- * Work out where to send the user after a successful sign-in.
- *
- * Only same-origin absolute paths are accepted. An attacker who can get a
- * staff member to click a crafted `/login?next=https://evil.example` link
- * would otherwise turn the login page into an open redirect that carries the
- * freshly minted session to a host of their choosing.
- */
-function safeNextPath(value: unknown): string {
-  const raw = Array.isArray(value) ? value[0] : value;
-  const path = typeof raw === 'string' ? raw : '';
-
-  if (!path.startsWith('/')) return '/trade-desk';
-  // `//evil.example` is protocol-relative, not a local path.
-  if (path.startsWith('//')) return '/trade-desk';
-  // A backslash is normalised to a forward slash by browsers.
-  if (path.includes('\\')) return '/trade-desk';
-
-  return path;
-}
 
 export default async function LoginPage({
   searchParams,
