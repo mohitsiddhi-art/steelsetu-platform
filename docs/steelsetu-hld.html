@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SteelSetu — High-Level Design (steelsetu.com)</title>
+<style>
+  :root{
+    --bg:#0b0f17; --panel:#121826; --panel2:#0f1420; --line:#22304a;
+    --ink:#e6edf7; --dim:#93a4bd; --accent:#38bdf8; --accent2:#f59e0b;
+    --green:#34d399; --red:#f87171; --violet:#a78bfa; --pink:#f472b6;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+  .wrap{max-width:1180px;margin:0 auto;padding:28px 20px 60px}
+  h1{font-size:26px;margin:0 0 4px}
+  h2{font-size:17px;margin:34px 0 12px;padding-bottom:7px;border-bottom:1px solid var(--line)}
+  h3{font-size:14px;margin:18px 0 8px;color:var(--accent)}
+  p{margin:6px 0;color:var(--dim)}
+  code{background:#1b2432;padding:1px 6px;border-radius:5px;color:#cfe3ff;font-size:12.5px}
+  .badges{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 6px}
+  .badge{background:var(--panel);border:1px solid var(--line);border-radius:999px;
+    padding:4px 11px;font-size:12px;color:var(--dim)}
+  .badge b{color:var(--ink)}
+  .grid{display:grid;gap:14px}
+  .g2{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+  .g3{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .card h4{margin:0 0 6px;font-size:13.5px}
+  .card .tag{font-size:11px;color:var(--dim)}
+  ul{margin:6px 0 0;padding-left:18px;color:var(--dim)}
+  li{margin:3px 0}
+  li b{color:var(--ink)}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:#cfe3ff}
+  table{width:100%;border-collapse:collapse;margin-top:8px;font-size:12.5px}
+  th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--accent);font-weight:600;background:var(--panel2)}
+  td{color:var(--dim)}
+  td b{color:var(--ink)}
+  .pill{display:inline-block;border-radius:6px;padding:1px 7px;font-size:11px;font-weight:600}
+  .ok{background:rgba(52,211,153,.15);color:var(--green)}
+  .warn{background:rgba(245,158,11,.15);color:var(--accent2)}
+  .info{background:rgba(167,139,250,.15);color:var(--violet)}
+  svg{width:100%;height:auto;display:block}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:10px;font-size:12px;color:var(--dim)}
+  .legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+  footer{margin-top:44px;padding-top:14px;border-top:1px solid var(--line);font-size:12px;color:var(--dim)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>SteelSetu — High-Level Design</h1>
+  <p>B2B steel marketplace &amp; industrial network for <b>Singhi Enterprises</b> (Burrabazar, Kolkata) — <code>steelsetu.com</code>.
+     Next.js App Router on Vercel, Supabase (Postgres + Auth + RLS).</p>
+
+  <div class="badges">
+    <span class="badge">catalogue <b>83 SKUs</b></span>
+    <span class="badge">photos <b>17 live</b> / 66 tiles</span>
+    <span class="badge">price_basis <b>71 MT / 12 unit</b></span>
+    <span class="badge">brands <b>78</b> (logo_url 0)</span>
+    <span class="badge">suppliers <b>17</b></span>
+    <span class="badge">RLS policies <b>112</b></span>
+    <span class="badge">append-only triggers <b>5</b> (23001)</span>
+    <span class="badge">schema_migrations <b>34</b></span>
+    <span class="badge">WhatsApp <b>+91 98830 51500</b></span>
+  </div>
+  <p style="font-size:12px">Baseline verified read-only against Supabase ref <code>uhxdnvuagwxwedlbwavm</code>.</p>
+
+  <!-- ============================ TOPOLOGY ============================ -->
+  <h2>1 · System topology</h2>
+  <svg viewBox="0 0 1120 470" role="img" aria-label="SteelSetu high level architecture">
+    <defs>
+      <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="#5b7396"/>
+      </marker>
+      <style>
+        .bx{fill:#141c2b;stroke:#2a3b58;stroke-width:1.4;rx:10}
+        .lab{fill:#e6edf7;font:600 13px ui-sans-serif,system-ui;dominant-baseline:middle}
+        .sub{fill:#93a4bd;font:11px ui-sans-serif,system-ui;dominant-baseline:middle}
+        .ttl{fill:#38bdf8;font:700 11px ui-sans-serif,system-ui;dominant-baseline:middle;letter-spacing:.5px}
+        .fl{stroke:#5b7396;stroke-width:1.6;fill:none;marker-end:url(#a)}
+        .dash{stroke-dasharray:5 4}
+      </style>
+    </defs>
+
+    <!-- browser -->
+    <rect class="bx" x="20" y="30" width="200" height="86" rx="10"/>
+    <text class="ttl" x="36" y="52">BUYER / VISITOR</text>
+    <text class="lab" x="36" y="74">Browser</text>
+    <text class="sub" x="36" y="92">catalogue · calculators</text>
+    <text class="sub" x="36" y="106">matcher · RFQ · WhatsApp</text>
+
+    <rect class="bx" x="20" y="180" width="200" height="86" rx="10"/>
+    <text class="ttl" x="36" y="202">STAFF / MERCHANT</text>
+    <text class="lab" x="36" y="224">Admin &amp; Trade desk</text>
+    <text class="sub" x="36" y="242">ERP · registers · ageing</text>
+    <text class="sub" x="36" y="256">moderation · trust</text>
+
+    <!-- edge / proxy -->
+    <rect class="bx" x="300" y="96" width="230" height="112" rx="10" stroke="#38bdf8"/>
+    <text class="ttl" x="316" y="120">EDGE · proxy.ts</text>
+    <text class="lab" x="316" y="144">Gate layer (Next 16 proxy)</text>
+    <text class="sub" x="316" y="164">307 gates · slug manifest</text>
+    <text class="sub" x="316" y="180">quote-token 404 · fail-closed</text>
+    <text class="sub" x="316" y="196">staff cookie · RLS is the wall</text>
+
+    <!-- next app -->
+    <rect class="bx" x="600" y="40" width="240" height="130" rx="10" stroke="#34d399"/>
+    <text class="ttl" x="616" y="64">NEXT.JS 16 · apps/web</text>
+    <text class="lab" x="616" y="88">RSC pages + route handlers</text>
+    <text class="sub" x="616" y="108">/api/{rfq,admin/login,ca-export}</text>
+    <text class="sub" x="616" y="124">14 Server Actions</text>
+    <text class="sub" x="616" y="140">lib/requirementParser.ts</text>
+    <text class="sub" x="616" y="156">lib/searchIndex.ts</text>
+
+    <rect class="bx" x="600" y="200" width="240" height="104" rx="10" stroke="#a78bfa"/>
+    <text class="ttl" x="616" y="224">SUPABASE · ap-south-1</text>
+    <text class="lab" x="616" y="248">Postgres + Auth + RLS</text>
+    <text class="sub" x="616" y="268">45 tables · 5 views</text>
+    <text class="sub" x="616" y="284">112 policies · 20 functions</text>
+
+    <rect class="bx" x="600" y="336" width="240" height="70" rx="10" stroke="#f472b6"/>
+    <text class="ttl" x="616" y="358">AUDIT / LEDGER</text>
+    <text class="sub" x="616" y="378">5 append-only triggers</text>
+    <text class="sub" x="616" y="394">reject_append_only_change → 23001</text>
+
+    <!-- external -->
+    <rect class="bx" x="900" y="40" width="200" height="86" rx="10" stroke="#f59e0b"/>
+    <text class="ttl" x="916" y="62">WHATSAPP</text>
+    <text class="lab" x="916" y="84">wa.me deep link</text>
+    <text class="sub" x="916" y="102">+91 98830 51500</text>
+    <text class="sub" x="916" y="116">no API · no SDK</text>
+
+    <rect class="bx" x="900" y="200" width="200" height="86" rx="10"/>
+    <text class="ttl" x="916" y="222">CI / HOSTING</text>
+    <text class="sub" x="916" y="244">GitHub Actions (tsc+build)</text>
+    <text class="sub" x="916" y="262">Vercel deploy</text>
+    <text class="sub" x="916" y="278">no analytics · no AI</text>
+
+    <!-- flows -->
+    <path class="fl" d="M220 72 L300 130"/>
+    <path class="fl" d="M220 222 L300 174"/>
+    <path class="fl" d="M530 130 L600 108"/>
+    <path class="fl" d="M720 170 L720 200"/>
+    <path class="fl dash" d="M840 112 L900 84"/>
+    <path class="fl" d="M840 240 L900 242"/>
+    <path class="fl dash" d="M720 304 L720 336"/>
+    <path class="fl dash" d="M600 120 L300 180"/>
+  </svg>
+  <div class="legend">
+    <span><i style="background:#38bdf8"></i>edge gate</span>
+    <span><i style="background:#34d399"></i>app server</span>
+    <span><i style="background:#a78bfa"></i>data + auth</span>
+    <span><i style="background:#f472b6"></i>append-only</span>
+    <span><i style="background:#f59e0b"></i>external</span>
+  </div>
+
+  <!-- ============================ CATALOGUE ============================ -->
+  <h2>2 · Public catalogue</h2>
+  <div class="grid g2">
+    <div class="card">
+      <h4>Data &amp; rendering</h4>
+      <ul>
+        <li><b>83 SKUs</b> = 71 DB rows + 12 unit-priced rows backfilled by migration 033.</li>
+        <li><b>price_basis</b> 71 <span class="mono">'MT'</span> / 12 <span class="mono">'unit'</span>.</li>
+        <li><b>Photos</b> 17 live <span class="mono">.webp</span> under <code>public/images/products/&lt;sku&gt;.webp</code>; the other 66 fall back to a deterministic SVG tile (no broken image ever).</li>
+        <li>Server-rendered pages read the DB per request (no client-side catalogue fetch).</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h4>Trust rules applied to copy</h4>
+      <ul>
+        <li>Rates labelled <b>indicative</b> — "excludes GST and freight", never "live price".</li>
+        <li>Null rate/dimension prints <span class="mono">—</span>, never <span class="mono">₹0</span> or 0 mm.</li>
+        <li><b>is_verified</b> chip = "brand-linked" (<span class="mono">is_verified = (brand_id IS NOT NULL)</span>, 83/83) else "Mill reference".</li>
+        <li>No unverified brand-authorisation claims; <b>brands.logo_url = 0</b> (no third-party logos).</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>Routes</h3>
+  <table>
+    <tr><th>Route</th><th>Purpose</th><th>Gate</th></tr>
+    <tr><td><b>/products</b>, <b>/products/[slug]</b></td><td>3-up grid + detail hero</td><td>public 200; unknown slug → 404 in <code>proxy.ts</code> via build-time slug manifest</td></tr>
+    <tr><td><b>/brands</b>, <b>/brands/[slug]</b></td><td>78 master brands</td><td>public 200; unknown → 404</td></tr>
+    <tr><td><b>/suppliers</b> · <b>/prices</b> · <b>/search</b> · <b>/compare</b></td><td>directory, rate bands, search, compare</td><td>public</td></tr>
+    <tr><td><b>/quotes/[token]</b></td><td>private quotation link</td><td>bogus token → real 404 (<code>get_quote_by_token</code>)</td></tr>
+  </table>
+
+  <!-- ============================ CALCULATORS ============================ -->
+  <h2>3 · Calculators &amp; tools</h2>
+  <div class="card">
+    <ul>
+      <li>Under <code>/calculators</code> and <code>/tools</code> — 10 calculators (weight, GST, landed cost, gauge, udhaar/credit, roofing, margin, break-even, dispatch, inventory).</li>
+      <li>Plus <code>/tools/bill-generator</code> (invoice/estimate PDF).</li>
+      <li><b>Client-side arithmetic only</b> — pure functions, no DB write, no LLM. Output is an estimate, explicitly labelled; the desk confirms before order.</li>
+    </ul>
+  </div>
+
+  <!-- ============================ MATCHER ============================ -->
+  <h2>4 · Requirement matcher (deterministic)</h2>
+  <p><code>apps/web/src/lib/requirementParser.ts</code> — rule-based, in-browser. <b>No LLM, no embeddings, no vector DB.</b></p>
+  <svg viewBox="0 0 1120 150" role="img" aria-label="matcher pipeline">
+    <defs>
+      <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="#5b7396"/>
+      </marker>
+      <style>
+        .m{fill:#141c2b;stroke:#2a3b58;stroke-width:1.4;rx:9}
+        .ml{fill:#e6edf7;font:600 12px ui-sans-serif,system-ui;dominant-baseline:middle}
+        .ms{fill:#93a4bd;font:10.5px ui-sans-serif,system-ui;dominant-baseline:middle}
+        .mf{stroke:#5b7396;stroke-width:1.6;marker-end:url(#b)}
+      </style>
+    </defs>
+    <rect class="m" x="10" y="40" width="180" height="66" rx="9"/>
+    <text class="ml" x="24" y="62">Free-text requirement</text>
+    <text class="ms" x="24" y="80">"TMT 12mm Fe500D</text>
+    <text class="ms" x="24" y="94">20 MT to Kolkata"</text>
+
+    <rect class="m" x="230" y="40" width="180" height="66" rx="9" stroke="#38bdf8"/>
+    <text class="ml" x="244" y="60">parseRequirement()</text>
+    <text class="ms" x="244" y="78">regex + stopwords</text>
+    <text class="ms" x="244" y="92">category·grade·mm·qty·hub</text>
+
+    <rect class="m" x="450" y="40" width="200" height="66" rx="9" stroke="#34d399"/>
+    <text class="ml" x="464" y="60">scoreProduct() 0–100</text>
+    <text class="ms" x="464" y="78">cat 40 · size 25/12 · grade 15</text>
+    <text class="ms" x="464" y="92">kw ≤10 · city 10 · stock 3 · ver 2</text>
+
+    <rect class="m" x="690" y="40" width="180" height="66" rx="9"/>
+    <text class="ml" x="704" y="60">rank + top 6</text>
+    <text class="ms" x="704" y="78">score desc, then stock</text>
+    <text class="ms" x="704" y="92">reasons[] shown</text>
+
+    <rect class="m" x="910" y="40" width="196" height="66" rx="9" stroke="#f59e0b"/>
+    <text class="ml" x="924" y="60">WhatsApp handoff</text>
+    <text class="ms" x="924" y="78">prefilled quote message</text>
+    <text class="ms" x="924" y="92">+91 98830 51500</text>
+
+    <path class="mf" d="M190 73 L230 73"/>
+    <path class="mf" d="M410 73 L450 73"/>
+    <path class="mf" d="M650 73 L690 73"/>
+    <path class="mf" d="M870 73 L910 73"/>
+  </svg>
+  <div class="grid g3" style="margin-top:12px">
+    <div class="card"><h4>Cost</h4><p>₹0 marginal — no API call in the match path.</p></div>
+    <div class="card"><h4>Latency</h4><p>Sub-ms, pure functions over ≤83 items.</p></div>
+    <div class="card"><h4>Trade-off</h4><p>Explainable &amp; deterministic, but no semantic/typo tolerance beyond substring hits.</p></div>
+  </div>
+
+  <!-- ============================ RFQ / WHATSAPP ============================ -->
+  <h2>5 · RFQ &amp; WhatsApp conversion bridge</h2>
+  <div class="grid g2">
+    <div class="card" style="border-color:#f59e0b">
+      <h4>WhatsApp bridge <span class="pill info">no API cost</span></h4>
+      <ul>
+        <li><code>lib/whatsapp.ts</code> builds <code>https://wa.me/919883051500?text=…</code> — prefilled message, number normalisation (env → default).</li>
+        <li>Prefills carry SKU, quantity, hub — a warm handoff, not a bot.</li>
+        <li>No webhook, no inbound processing: the desk reads WhatsApp directly.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h4>RFQ intake</h4>
+      <ul>
+        <li><b>POST /api/rfq</b> — public, rate-limited 10/hour per IP, manual validation (required fields, GSTIN len 15, qty &gt; 0, product exists, MOQ, stock).</li>
+        <li><b>GET /api/rfq</b> — staff only (proxy 401 + in-handler <code>getStaffIdentity()</code>, double lock).</li>
+        <li><b>portal RFQ</b> via Server Action: identity from <b>verified token claims</b>, never the body.</li>
+        <li>Reference IDs <code>RFQ-&lt;base36&gt;</code>; rows land in <code>rfq_inquiries</code>.</li>
+        <li><b>No test rows created during this audit.</b></li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ============================ COMMUNITY ============================ -->
+  <h2>6 · Community &amp; trust</h2>
+  <div class="grid g3">
+    <div class="card">
+      <h4>Community</h4>
+      <ul>
+        <li><code>community_questions</code> 6 · <code>community_answers</code> 7</li>
+        <li><code>buy_requirements</code> 0 · <code>logistics_updates</code> 0</li>
+        <li>Writes via Server Actions; identity from verified claims.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h4>Trust</h4>
+      <ul>
+        <li><code>trust_scores</code>, <code>supplier_badges</code>, <code>supplier_trust_scores</code></li>
+        <li>Recompute is <b>staff-only</b> (<code>trustActions.ts</code> → <code>getStaffIdentity()</code>), logged to <code>trust_recompute_runs</code> (append-only).</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h4>Moderation</h4>
+      <ul>
+        <li><code>moderationActions.ts</code> — <b>staff-only</b> (<code>isStaff()</code>)</li>
+        <li>Every action logged to <code>moderation_actions</code> (append-only).</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ============================ PORTALS ============================ -->
+  <h2>7 · /trade-desk &amp; /admin — ERP portals</h2>
+  <table>
+    <tr><th>Surface</th><th>Access rule</th><th>Enforcement</th></tr>
+    <tr><td><b>/admin</b>, <b>/staff</b></td><td>env credential (<code>ADMIN_EMAIL/PASSWORD</code>, optional <code>STAFF_*</code>) → signed HttpOnly HMAC cookie; role <span class="mono">admin</span> or <span class="mono">staff</span></td><td><code>proxy.ts</code> 307 → <code>/admin/login</code>; constant-time compare + per-IP backoff</td></tr>
+    <tr><td><b>/trade-desk</b></td><td>staff <b>or any signed-in merchant</b> — it is the merchant's own ERP; first visit bootstraps their tenant</td><td>proxy session check; <b>row scope by RLS</b> <code>is_merchant_member()</code>, cross-tenant → SQLSTATE 42501</td></tr>
+    <tr><td><b>/dashboard/[role]</b></td><td>any signed-in user (buyer/seller)</td><td>proxy session check; owner-scoped RLS</td></tr>
+  </table>
+  <div class="grid g2" style="margin-top:12px">
+    <div class="card">
+      <h4>Registers, ageing &amp; margin</h4>
+      <ul>
+        <li>Figures come from <b>Phase A views</b> (<code>v_sales_register</code>, <code>v_purchase_register</code>, <code>v_margin_by_document</code>, <code>v_receivables_ageing</code>, <code>v_creditors_ageing</code>) — all <code>security_invoker=true</code> + <code>security_barrier=true</code>.</li>
+        <li>Zero arithmetic in TypeScript: the view's own <code>margin_pct</code> / buckets are rendered; null prints <span class="mono">—</span>.</li>
+        <li>Ageing buckets by <b>due date</b>; <b>Opening</b> and <b>Advance</b> are separate sections, never mixed.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h4>CA export (Phase F)</h4>
+      <ul>
+        <li><code>/api/ca-export</code> GET → SpreadsheetML workbook; POST → guarded Google Sheets push (<b>values only</b>).</li>
+        <li><b>One-way:</b> Supabase → file/sheet. No read-back, no Supabase write in the export path.</li>
+        <li>Authorisation = the caller's session; no service-role key anywhere in the path.</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ============================ SUPABASE SECURITY ============================ -->
+  <h2>8 · Supabase security flows</h2>
+  <div class="grid g2">
+    <div class="card" style="border-color:#a78bfa">
+      <h4>Auth &amp; session</h4>
+      <ul>
+        <li>Cookie-based sessions via <code>@supabase/ssr</code>; server reads <b>verified claims</b> with <code>getClaims()</code> (signature-checked) — never trusts a client-supplied id.</li>
+        <li><b>Staff flag</b> = <span class="mono">app_metadata.staff === true</span>, read from claims (<code>authService.ts</code>) and from the JWT in RLS (<code>auth.jwt() → app_metadata →&gt;&gt; 'staff'</code>). Cannot be forged by editing a cookie.</li>
+        <li>No custom SMTP → email confirmation stays OFF; sign-in/up are rate-limited per IP.</li>
+      </ul>
+    </div>
+    <div class="card" style="border-color:#a78bfa">
+      <h4>RLS</h4>
+      <ul>
+        <li><b>112 policies</b> across public; every public table has RLS enabled — <b>only <code>schema_migrations</code></b> (a deploy ledger, not user data) has it off.</li>
+        <li>Owner reads are <span class="mono">user_id = auth.uid()</span>; staff reads require <span class="mono">app_metadata.staff = true</span>.</li>
+        <li>Views use <code>security_invoker</code>, so the <b>caller's</b> policies decide rows — a merchant sees only its own parties.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>Append-only audit layer <span class="pill warn">SQLSTATE 23001</span></h3>
+  <div class="card">
+    <p><code>reject_append_only_change()</code> is attached to <b>5 tables</b> — <code>ledger_entries</code>, <code>stock_movements</code>, <code>erp_document_status_events</code>, <code>moderation_actions</code>, <code>trust_recompute_runs</code> — so an UPDATE/DELETE on posted financial or audit history aborts with SQLSTATE <b>23001</b>. Corrections are new rows, never edits.</p>
+    <p>Companion triggers: <code>validate_order_status_transition()</code>, <code>erp_documents_guard()</code>, <code>merchant_members_guard()</code>, <code>notifications_guard()</code>, <code>log_order_insert()</code>/<code>log_order_status_event()</code>.</p>
+  </div>
+
+  <h3>SECURITY DEFINER functions (RPCs used by the app)</h3>
+  <table>
+    <tr><th>RPC</th><th>Caller</th><th>Why definer</th></tr>
+    <tr><td><b>get_quote_by_token</b></td><td>proxy + <code>quoteService</code></td><td>resolve a private token without a session</td></tr>
+    <tr><td><b>respond_to_quote</b></td><td>portal (token-auth)</td><td>accept / request-revision from the private link</td></tr>
+    <tr><td><b>place_order_from_quote</b></td><td>portal (token-auth)</td><td>convert accepted quote → order</td></tr>
+    <tr><td><b>invite_merchant_member</b></td><td><code>erpService</code></td><td>tenant-scoped team invite</td></tr>
+    <tr><td><b>get_co_member_contacts</b></td><td><code>erpService</code></td><td>merchant↔merchant contact reveal</td></tr>
+    <tr><td><b>notify_tenant</b></td><td><code>notificationService</code></td><td>write a tenant notification</td></tr>
+    <tr><td><b>is_merchant_member</b></td><td>RLS predicate</td><td>tenant membership test</td></tr>
+  </table>
+
+  <footer>
+    Architecture reference — committed at <code>docs/steelsetu-hld.html</code>. Baseline at git
+    <span class="mono">ed608d0</span>: 83 products · 17 live photos · 112 policies · 5 append-only triggers ·
+    schema_migrations 34. Secrets are shown as names only; no key or credential appears in this file.
+  </footer>
+</div>
+</body>
+</html>
