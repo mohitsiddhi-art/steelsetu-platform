@@ -1,6 +1,6 @@
 import { connection } from 'next/server';
 import { NextResponse, type NextRequest } from 'next/server';
-import { isSignedIn } from '@/services/authService';
+import { getStaffIdentity, isSignedIn } from '@/services/authService';
 import { buildCaExportBundle } from '@/services/caExportService';
 import { buildSpreadsheetXml, exportFilename } from '@/lib/workbook';
 import { isSheetsPushConfigured, pushCaExportToSheets } from '@/services/googleSheets';
@@ -10,7 +10,7 @@ import { isSheetsPushConfigured, pushCaExportToSheets } from '@/services/googleS
  *
  *   GET  /api/ca-export            → multi-tab SpreadsheetML workbook (.xls)
  *   GET  /api/ca-export?format=json → sheet names + row counts + push status
- *   POST /api/ca-export            → guarded Google Sheets push (values only)
+ *   POST /api/ca-export            → guarded Google Sheets push (values only), staff-only
  *
  * The caller's session is the authorisation: a merchant exports its own tenant,
  * staff exports what staff may read. No service-role key is used anywhere in this
@@ -56,7 +56,11 @@ export async function GET(request: NextRequest) {
 export async function POST() {
   await connection();
 
-  if (!(await isSignedIn())) {
+  // The push writes the export into a shared spreadsheet, so it is a staff
+  // action rather than a merchant one. `getStaffIdentity` reads the staff flag
+  // from the *verified* token claims (`app_metadata.staff === true`) and returns
+  // null for anyone else — anonymous or a plain merchant session.
+  if (!(await getStaffIdentity())) {
     return NextResponse.json({ ok: false, error: 'unauthorized' }, { status: 401 });
   }
   if (!isSheetsPushConfigured()) {
