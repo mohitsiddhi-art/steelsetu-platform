@@ -72,3 +72,44 @@ export async function isSignedIn(): Promise<boolean> {
 
   return !error && Boolean(data?.claims);
 }
+
+/**
+ * True when the caller may read tenant-scoped financial data (the Phase A
+ * register / ageing views): a verified **staff** member, or a signed-in user who
+ * belongs to at least one **merchant tenant** (a `merchant_members` row of their
+ * own, or a tenant they own).
+ *
+ * Strictly **read-only** — unlike `getCurrentProfile()` it never seeds a profile
+ * and unlike `bootstrapMerchant()` it never mints a tenant, so it is safe to call
+ * on a read path.
+ *
+ * This is a gate on *whether to attempt the read at all*, not an authorization
+ * of which rows may be seen: RLS and the `security_invoker = true` views remain
+ * the final authority, so a caller who passes still sees exactly the rows their
+ * policies allow (a cross-tenant read stays SQLSTATE 42501 / empty).
+ */
+export async function isStaffOrMerchantMember(): Promise<boolean> {
+  if (await getStaffIdentity()) return true;
+
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase.auth.getClaims();
+  const uid = error ? null : (data?.claims?.sub ?? null);
+  if (!uid) return false;
+
+  // RLS scopes `merchant_members` to the caller's own rows, so a user with no
+  // membership gets an empty list here and is refused below.
+  const { data: membership } = await supabase
+    .from('merchant_members')
+    .select('merchant_id')
+    .eq('user_id', uid)
+    .limit(1);
+  if (membership && membership.length > 0) return true;
+
+  // Owning a tenant without the membership row still counts.
+  const { data: owned } = await supabase
+    .from('merchants')
+    .select('id')
+    .eq('owner_user_id', uid)
+    .limit(1);
+  return Boolean(owned && owned.length > 0);
+}
