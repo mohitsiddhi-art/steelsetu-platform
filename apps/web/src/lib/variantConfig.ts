@@ -41,6 +41,18 @@ export const CUSTOM_BRAND = '__custom__';
 const COATING_OPTIONS = ['NONE', '80GSM', '120GSM', '275GSM', 'AZ70', 'AZ150'];
 const TMT_GRADES = ['Fe 500', 'Fe 500D', 'Fe 550', 'Fe 550D'];
 const POLY_PROFILES = ['Multiwall', 'Solid', 'Corrugated', 'Profile'];
+const PIPE_TYPES = [
+  'GI Pipe',
+  'MS/ERW Black Pipe',
+  'SHS',
+  'RHS',
+  'HSS / Round Tube',
+  'Scaffolding Tube',
+  'Solar Torque Tube',
+];
+const PIPE_CLASSES = ['A', 'B', 'C', 'Light', 'Medium', 'Heavy'];
+const PIPE_FINISHES = ['Black', 'GI (Galvanized)', 'Painted', 'Epoxy', 'NONE'];
+const PIPE_ENDS = ['Plain', 'Threaded', 'Beveled', 'Grooved'];
 
 /* ---- field builders -------------------------------------------------- */
 
@@ -151,9 +163,8 @@ export function variantFieldsFor(category: SteelCategory, brandOptions: string[]
         note(),
       ];
 
-    // Structural — angles, channels, pipes, PEB, solar.
+    // Structural — angles, channels, PEB, solar.
     case 'ANGLE_CHANNEL':
-    case 'PIPE_TUBE':
     case 'PEB_SYSTEMS':
     case 'SOLAR_STRUCTURE':
       return [
@@ -161,6 +172,20 @@ export function variantFieldsFor(category: SteelCategory, brandOptions: string[]
         grade('e.g. IS 2062 E250'),
         ...brandFields(brandOptions),
         { key: 'cutLengthMm', label: 'Length', kind: 'number', unit: 'mm', placeholder: 'e.g. 6000', optional: true },
+        note(),
+      ];
+
+    // Pipes & tubes — its own branch: shape/type, size, class, finish, length & end.
+    case 'PIPE_TUBE':
+      return [
+        { key: 'pipeType', label: 'Type / Shape', kind: 'select', options: PIPE_TYPES },
+        { key: 'size', label: 'Size (NB / SHS / RHS)', kind: 'text', placeholder: 'e.g. 50 NB / 100×50×3' },
+        { key: 'pipeClass', label: 'Class', kind: 'select', options: PIPE_CLASSES, optional: true },
+        { key: 'thicknessMm', label: 'Thickness', kind: 'number', unit: 'mm', placeholder: 'e.g. 3.2', optional: true },
+        { key: 'finish', label: 'Finish', kind: 'select', options: PIPE_FINISHES, optional: true },
+        { key: 'cutLengthMm', label: 'Length', kind: 'number', unit: 'mm', placeholder: 'e.g. 6000', optional: true },
+        { key: 'endFinish', label: 'End', kind: 'select', options: PIPE_ENDS, optional: true },
+        ...brandFields(brandOptions),
         note(),
       ];
 
