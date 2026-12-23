@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
   FileText,
@@ -14,6 +14,7 @@ import {
   QrCode,
   Calculator,
   CheckCircle,
+  AlertTriangle,
 } from 'lucide-react';
 import { formatInr, formatTons } from '@/lib/format';
 import { loadMerchant } from '@/services/crmService';
@@ -25,6 +26,24 @@ interface LineItem {
   hsn: string;
   quantityTons: number;
   ratePerTonInr: number;
+}
+
+/** The four wizard steps — the labels double as the progress header. */
+const STEPS = [
+  { id: 1, label: 'Company & Bank' },
+  { id: 2, label: 'Buyer & Transport' },
+  { id: 3, label: 'Charges & TCS' },
+  { id: 4, label: 'Line Items' },
+] as const;
+
+/** Inline advisory chip for the statutory hints — a nudge, never a gate. */
+function Chip({ children }: { children: ReactNode }) {
+  return (
+    <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-amber-700/60 bg-amber-950/40 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+      <AlertTriangle className="h-3 w-3" />
+      {children}
+    </span>
+  );
 }
 
 export default function BillGeneratorPage() {
@@ -124,6 +143,10 @@ export default function BillGeneratorPage() {
   const [loadingAmount, setLoadingAmount] = useState<number>(4500);
   const [applyTcs, setApplyTcs] = useState<boolean>(true);
 
+  // Wizard step currently expanded (1–4). Steps are the four sections below;
+  // the progress header reads and writes this.
+  const [openStep, setOpenStep] = useState<number>(1);
+
   // Logo & Seal State (Base64)
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [sealUrl, setSealUrl] = useState<string | null>(null);
@@ -193,8 +216,20 @@ export default function BillGeneratorPage() {
   const subtotal = items.reduce((acc, item) => acc + item.quantityTons * item.ratePerTonInr, 0);
   const taxableTotal = subtotal + freightAmount + loadingAmount;
   const gstAmount = docType === 'CHALLAN' ? 0 : Math.round(taxableTotal * 0.18);
-  const tcsAmount = applyTcs && docType !== 'CHALLAN' ? Math.round((taxableTotal + gstAmount) * 0.001) : 0;
+  // TCS u/s 206C(1H) is only leviable once the taxable value crosses ₹50,00,000.
+  // The toggle alone must never add 0.1% to a smaller invoice, so the threshold
+  // is enforced here rather than left to the operator to remember.
+  const TCS_THRESHOLD_INR = 5_000_000;
+  const tcsApplies = applyTcs && docType !== 'CHALLAN' && taxableTotal > TCS_THRESHOLD_INR;
+  const tcsAmount = tcsApplies ? Math.round((taxableTotal + gstAmount) * 0.001) : 0;
   const grandTotal = taxableTotal + gstAmount + tcsAmount;
+
+  // Lightweight statutory checks surfaced as inline chips — a hint, not a gate.
+  const gstinLooksValid = (value: string) =>
+    /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(value.trim().toUpperCase());
+  const senderGstinWarning = gstin.trim() === '' ? 'Sender GSTIN missing' : !gstinLooksValid(gstin) ? 'Sender GSTIN format looks off' : null;
+  const buyerGstinWarning = buyerGstin.trim() === '' ? 'Buyer GSTIN missing' : !gstinLooksValid(buyerGstin) ? 'Buyer GSTIN format looks off' : null;
+  const bankDetailsMissing = !bankName.trim() || !accountNumber.trim() || !ifscCode.trim();
 
   // UPI QR URI
   const upiUri = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(companyName)}&am=${grandTotal}&cu=INR`;
@@ -280,10 +315,43 @@ export default function BillGeneratorPage() {
           </div>
         </div>
 
-        {/* Configuration Panel (Collapsible / Inputs) */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Step progress header — the four sections below are a wizard. */}
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 shadow-xl">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {STEPS.map((s) => {
+              const active = openStep === s.id;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setOpenStep(s.id)}
+                  aria-expanded={active}
+                  aria-controls={`step-${s.id}`}
+                  className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs transition-colors ${
+                    active
+                      ? 'border-blue-500 bg-blue-600/20 font-bold text-white'
+                      : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <span
+                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
+                      active ? 'bg-blue-500 text-white' : 'bg-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {s.id}
+                  </span>
+                  <span className="truncate">{s.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Configuration Panel (step wizard — only the open step is expanded) */}
+        <div className="grid grid-cols-1 gap-6">
           {/* Section 1: Company Details & Logo Uploader */}
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-6 space-y-4 shadow-xl">
+          {openStep === 1 && (
+          <div id="step-1" className="rounded-2xl border border-slate-800 bg-slate-900/80 p-6 space-y-4 shadow-xl">
             <h3 className="text-sm font-bold text-white flex items-center gap-2">
               <Building2 className="w-4 h-4 text-blue-400" /> 1. Company Details &amp; Logo
             </h3>
@@ -313,6 +381,7 @@ export default function BillGeneratorPage() {
                     onChange={(e) => setGstin(e.target.value)}
                     className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white font-mono"
                   />
+                  {senderGstinWarning && <Chip>{senderGstinWarning}</Chip>}
                 </div>
                 <div>
                   <label className="text-slate-400 block mb-1">PAN</label>
@@ -342,6 +411,41 @@ export default function BillGeneratorPage() {
                   className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white font-mono"
                   placeholder="e.g. singhienterprises@okhdfcbank"
                 />
+              </div>
+
+              {/* Bank details — printed on the invoice footer, so they need inputs
+                  (these three fields previously had state and print output but no
+                  way to enter them). */}
+              <div className="pt-2 border-t border-slate-800 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-slate-400 block font-medium">
+                    Bank Details (printed for RTGS / NEFT)
+                  </label>
+                  {bankDetailsMissing && <Chip>Bank details missing</Chip>}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    value={bankName}
+                    onChange={(e) => setBankName(e.target.value)}
+                    placeholder="Bank name"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                  />
+                  <input
+                    type="text"
+                    value={accountNumber}
+                    onChange={(e) => setAccountNumber(e.target.value)}
+                    placeholder="A/C No."
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white font-mono"
+                  />
+                  <input
+                    type="text"
+                    value={ifscCode}
+                    onChange={(e) => setIfscCode(e.target.value)}
+                    placeholder="IFSC"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white font-mono"
+                  />
+                </div>
               </div>
 
               {/* Company Logo Uploader */}
@@ -377,8 +481,11 @@ export default function BillGeneratorPage() {
             </div>
           </div>
 
+          )}
+
           {/* Section 2: Buyer & Transport Details */}
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-6 space-y-4 shadow-xl">
+          {openStep === 2 && (
+          <div id="step-2" className="rounded-2xl border border-slate-800 bg-slate-900/80 p-6 space-y-4 shadow-xl">
             <h3 className="text-sm font-bold text-white flex items-center gap-2">
               <Building2 className="w-4 h-4 text-emerald-400" /> 2. Buyer &amp; Transport Info
             </h3>
@@ -400,6 +507,7 @@ export default function BillGeneratorPage() {
                   onChange={(e) => setBuyerGstin(e.target.value)}
                   className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white font-mono"
                 />
+                {buyerGstinWarning && <Chip>{buyerGstinWarning}</Chip>}
               </div>
               <div>
                 <label className="text-slate-400 block mb-1">Buyer Address</label>
@@ -433,8 +541,11 @@ export default function BillGeneratorPage() {
             </div>
           </div>
 
+          )}
+
           {/* Section 3: Line Items & TCS Option */}
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-6 space-y-4 shadow-xl">
+          {openStep === 3 && (
+          <div id="step-3" className="rounded-2xl border border-slate-800 bg-slate-900/80 p-6 space-y-4 shadow-xl">
             <h3 className="text-sm font-bold text-white flex items-center gap-2">
               <Calculator className="w-4 h-4 text-ss-orange" /> 3. Charges &amp; TCS Options
             </h3>
@@ -461,7 +572,7 @@ export default function BillGeneratorPage() {
               </div>
 
               {/* TCS Toggle */}
-              <div className="pt-2 border-t border-slate-800">
+              <div className="pt-2 border-t border-slate-800 space-y-1.5">
                 <label className="flex items-center gap-2.5 cursor-pointer">
                   <input
                     type="checkbox"
@@ -470,9 +581,20 @@ export default function BillGeneratorPage() {
                     className="rounded border-slate-700 bg-slate-950 text-blue-600 w-4 h-4"
                   />
                   <span className="text-slate-200 font-medium">
-                    Apply TCS u/s 206C(1H) @ 0.1% on Total Value (&gt; ₹50 Lakhs)
+                    Apply TCS u/s 206C(1H) @ 0.1% — levied only above ₹50,00,000 taxable value
                   </span>
                 </label>
+                <p className="text-[10px] leading-relaxed text-slate-500">
+                  Taxable value (goods + freight + loading): {formatInr(taxableTotal)} · threshold{' '}
+                  {formatInr(TCS_THRESHOLD_INR)} —{' '}
+                  {docType === 'CHALLAN'
+                    ? 'not applicable on a Delivery Challan'
+                    : tcsApplies
+                      ? 'TCS applies'
+                      : applyTcs
+                        ? 'TCS not applied — taxable value is at or below the threshold'
+                        : 'TCS toggle is off'}
+                </p>
               </div>
 
               {/* Seal Uploader */}
@@ -507,10 +629,12 @@ export default function BillGeneratorPage() {
               </div>
             </div>
           </div>
+          )}
         </div>
 
         {/* Section 4: Line Items Table Edits */}
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-6 space-y-4 shadow-xl">
+        {openStep === 4 && (
+        <div id="step-4" className="rounded-2xl border border-slate-800 bg-slate-900/80 p-6 space-y-4 shadow-xl">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-white">4. Line Items &amp; Steel Specifications</h3>
             <button
@@ -572,6 +696,7 @@ export default function BillGeneratorPage() {
             ))}
           </div>
         </div>
+        )}
 
         {/* PRINTABLE INVOICE SHEET */}
         <div id="invoice-sheet" className="rounded-2xl border border-slate-700 bg-white text-slate-900 p-8 space-y-6 shadow-2xl max-w-4xl mx-auto print:shadow-none print:p-0 print:border-none">
@@ -684,7 +809,7 @@ export default function BillGeneratorPage() {
                     <span className="text-slate-600">GST (18%):</span>
                     <span>{formatInr(gstAmount)}</span>
                   </div>
-                  {applyTcs && (
+                  {tcsApplies && (
                     <div className="flex justify-between py-1 border-b border-slate-200 text-purple-700">
                       <span>TCS u/s 206C(1H) @ 0.1%:</span>
                       <span>{formatInr(tcsAmount)}</span>

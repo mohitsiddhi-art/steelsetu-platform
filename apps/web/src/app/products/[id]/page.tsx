@@ -9,7 +9,7 @@ import { SteelProduct } from '@/types/steel';
 import { formatInr, formatMm, formatRate, formatSpecValue, formatTons, humanizeSpecKey } from '@/lib/format';
 import { dispatchUnit, unitLabel } from '@/lib/productDisplay';
 import ProductTile from '@/components/catalog/ProductTile';
-import VariantConfigurator from '@/components/catalog/VariantConfigurator';
+import ProductDetailStickyActions from '@/components/catalog/ProductDetailStickyActions';
 import { ArrowLeft, Factory, Package, Ruler, ScrollText, ShieldCheck } from 'lucide-react';
 
 interface ProductDetailProps {
@@ -64,6 +64,13 @@ export default async function ProductDetailPage({ params }: ProductDetailProps) 
 
   const specs = Object.entries(product.specifications ?? {});
 
+  // `length_mm` is NULL on most catalogue rows, so the old code printed "Coil"
+  // on every pipe/premium page. Derive the label from the row instead.
+  const lengthLabel = lengthCell(product);
+  // 65 of 87 rows carry the placeholder coating `'NONE'` — reading it raw put a
+  // literal "NONE" on screen, so it collapses to a muted dash.
+  const coatingLabel = coatingCell(product);
+
   // The dispatch unit (`PCS`) is shown as its own spec cell — the rate, stock and
   // MOQ beside it are quoted in tonnes, so `unitLabel` drives those.
   const dispatch = dispatchUnit(product);
@@ -76,7 +83,7 @@ export default async function ProductDetailPage({ params }: ProductDetailProps) 
     <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100">
       <Navbar />
 
-      <main className="mx-auto w-full max-w-7xl flex-1 space-y-8 px-6 py-10">
+      <main className="mx-auto w-full max-w-7xl flex-1 space-y-8 px-6 py-10 pb-24 lg:pb-0">
         <Link
           href="/products"
           className="inline-flex items-center gap-1.5 text-xs text-slate-400 transition-colors hover:text-white"
@@ -131,11 +138,13 @@ export default async function ProductDetailPage({ params }: ProductDetailProps) 
               <div className={`grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-slate-800 bg-slate-800 ${dispatch ? 'sm:grid-cols-5' : 'sm:grid-cols-4'}`}>
                 <SpecCell label="Thickness" value={formatMm(product.thicknessMm)} />
                 <SpecCell label="Width" value={formatMm(product.widthMm)} />
+                <SpecCell label="Length" value={lengthLabel} />
                 <SpecCell
-                  label="Length"
-                  value={product.lengthMm !== undefined ? formatMm(product.lengthMm) : 'Coil'}
+                  label="Coating"
+                  value={coatingLabel}
+                  accent={coatingLabel !== '—'}
+                  muted={coatingLabel === '—'}
                 />
-                <SpecCell label="Coating" value={product.coating} accent />
                 {dispatch && <SpecCell label="Unit" value={dispatch} />}
               </div>
             </section>
@@ -304,7 +313,9 @@ export default async function ProductDetailPage({ params }: ProductDetailProps) 
                 </div>
               </div>
 
-              <VariantConfigurator product={product} brandOptions={brandOptions} />
+              {/* Desktop keeps the sidebar panel; below `lg` the same variant is
+                  driven by a sticky bottom bar instead (see the component). */}
+              <ProductDetailStickyActions product={product} brandOptions={brandOptions} />
 
               <p className="text-center text-[10px] text-slate-600">
                 Formal quotation issued within 1 working day
@@ -341,21 +352,55 @@ function SpecCell({
   label,
   value,
   accent,
+  muted,
 }: {
   label: string;
   value: string;
   accent?: boolean;
+  /** Render the value as a dimmed placeholder (used for the "—" coating). */
+  muted?: boolean;
 }) {
   return (
     <div className="bg-slate-900/60 p-4">
       <div className="text-[10px] uppercase tracking-wider text-slate-500">{label}</div>
       <div
-        className={`mt-1 font-mono text-sm font-semibold ${accent ? 'text-blue-400' : 'text-white'}`}
+        className={`mt-1 font-mono text-sm font-semibold ${
+          muted ? 'text-slate-600' : accent ? 'text-blue-400' : 'text-white'
+        }`}
       >
         {value}
       </div>
     </div>
   );
+}
+
+/**
+ * The `Length` spec cell.
+ *
+ * Most catalogue rows leave `length_mm` NULL, and the previous fallback printed
+ * a flat "Coil" on every one of them — wrong for pipes (sold cut to length) and
+ * for every non-coil category. Derive it: a real length if set, otherwise a
+ * wording that matches how the item is actually supplied.
+ */
+function lengthCell(product: SteelProduct): string {
+  if (product.lengthMm !== undefined && product.lengthMm !== null) {
+    return formatMm(product.lengthMm);
+  }
+  if ((product.uom ?? '').trim().toUpperCase() === 'MTR') return 'Cut to length';
+  const category = (product.category ?? '').toUpperCase();
+  if (category.includes('COIL') || category.includes('SHEET')) return 'Coil';
+  return '—';
+}
+
+/**
+ * The `Coating` spec cell. `'NONE'` is the catalogue's placeholder for "no
+ * coating", not a coating — showing it verbatim read as a spec value, so it
+ * collapses to a muted dash like any other unknown field.
+ */
+function coatingCell(product: SteelProduct): string {
+  const coating = (product.coating ?? '').trim();
+  if (!coating || coating.toUpperCase() === 'NONE') return '—';
+  return coating;
 }
 
 function RelatedCard({ product }: { product: SteelProduct }) {
