@@ -13,7 +13,11 @@ interface ProductDetailRfqProps {
 export default function ProductDetailRfq({ product }: ProductDetailRfqProps) {
   const [open, setOpen] = useState(false);
 
-  const outOfStock = product.inventoryTons <= 0;
+  // A row is only unorderable when it is neither in stock nor flagged
+  // "stock on request". Master-catalogue rows carry `inventory_tons = NULL`,
+  // which maps to `inventoryTons = 0` + `stockOnRequest = true` — reading the
+  // bare quantity would wrongly disable the CTA on those 50 rows.
+  const outOfStock = !product.isInStock && !product.stockOnRequest;
 
   return (
     <>

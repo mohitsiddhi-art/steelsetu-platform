@@ -30,6 +30,11 @@ export default function RfqModal({ product, onClose }: RfqModalProps) {
   if (!product) return null;
 
   const numericTons = parseFloat(tons) || 10;
+  // A master-catalogue row publishes no rate, and a null price maps to 0 —
+  // printing "₹0" would assert a free product. The preview reads
+  // "Rate on request" instead, and the freight estimate (derived from the
+  // rate) is withheld rather than shown as a fabricated ~1.8% of nothing.
+  const rateOnRequest = product.rateOnRequest || !(product.pricePerTonInr > 0);
   const estimatedMaterialValue = numericTons * product.pricePerTonInr;
   const estimatedFreightLoading = Math.round(estimatedMaterialValue * 0.018); // ~1.8% contrast effect anchoring
 
@@ -254,11 +259,17 @@ export default function RfqModal({ product, onClose }: RfqModalProps) {
                   </div>
                   <div>
                     <span className="text-slate-500 block text-[10px]">Est. Material Value</span>
-                    <span className="font-bold text-emerald-400">{formatInr(estimatedMaterialValue)}</span>
+                    <span className="font-bold text-emerald-400">
+                      {rateOnRequest ? 'Rate on request' : formatInr(estimatedMaterialValue)}
+                    </span>
                   </div>
                   <div>
                     <span className="text-slate-500 block text-[10px]">Est. Freight & Loading</span>
-                    <span className="text-slate-300">~{formatInr(estimatedFreightLoading)} <span className="text-[9px] text-slate-500">(~1.8%)</span></span>
+                    {rateOnRequest ? (
+                      <span className="text-slate-400">Rate on request</span>
+                    ) : (
+                      <span className="text-slate-300">~{formatInr(estimatedFreightLoading)} <span className="text-[9px] text-slate-500">(~1.8%)</span></span>
+                    )}
                   </div>
                 </div>
               </div>
