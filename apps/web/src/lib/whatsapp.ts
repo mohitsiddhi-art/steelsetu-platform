@@ -1,5 +1,6 @@
 import { SteelProduct } from '@/types/steel';
 import { ABSENT, formatMm } from '@/lib/format';
+import { variantFieldsFor, variantWhatsAppLine, type VariantSelection } from '@/lib/variantConfig';
 
 /**
  * Fallback business number, used when `NEXT_PUBLIC_WHATSAPP_NUMBER` is not
@@ -56,7 +57,7 @@ export function buildWhatsAppUrl(number: string, message: string): string {
  * Mirrors the WhatsApp idiom of a one-line spec summary followed by the
  * actual ask, so the trade desk can quote straight off the message.
  */
-export function buildProductMessage(product: SteelProduct): string {
+export function buildProductMessage(product: SteelProduct, variant?: VariantSelection): string {
   const parts = [
     `Hi ${BUSINESS_NAME}, I am interested in ${product.name}`,
     `(${[
@@ -68,12 +69,19 @@ export function buildProductMessage(product: SteelProduct): string {
       .join(', ')})`,
   ];
 
-  return `${parts.join(' ')} Please share the best bulk rate for Burrabazar delivery.`;
+  const message = `${parts.join(' ')} Please share the best bulk rate for Burrabazar delivery.`;
+
+  // A configured variant appends a spec block. With no variant (every existing
+  // caller) the message is byte-identical to before.
+  const lines = variant ? variantWhatsAppLine(variant, variantFieldsFor(product.category)) : [];
+  if (lines.length === 0) return message;
+
+  return `${message}\n\nSpecification:\n${lines.map((line) => `• ${line}`).join('\n')}`;
 }
 
 /** The full WhatsApp deep link for a product, ready to drop into an anchor. */
-export function getProductWhatsAppUrl(product: SteelProduct): string {
-  return buildWhatsAppUrl(getWhatsAppNumber(), buildProductMessage(product));
+export function getProductWhatsAppUrl(product: SteelProduct, variant?: VariantSelection): string {
+  return buildWhatsAppUrl(getWhatsAppNumber(), buildProductMessage(product, variant));
 }
 
 /**

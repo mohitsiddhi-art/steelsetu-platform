@@ -3,14 +3,17 @@
 import { useState } from 'react';
 import { SteelProduct } from '@/types/steel';
 import { formatInr, formatTons } from '@/lib/format';
+import { formatVariant, sanitizeVariant, variantFieldsFor, type VariantSelection } from '@/lib/variantConfig';
 import { X, Send, CheckCircle2, Loader2, AlertCircle, ShieldCheck, Calculator, Sparkles } from 'lucide-react';
 
 interface RfqModalProps {
   product: SteelProduct | null;
   onClose: () => void;
+  /** Optional configured variant, appended to the RFQ's custom specs. */
+  variant?: VariantSelection;
 }
 
-export default function RfqModal({ product, onClose }: RfqModalProps) {
+export default function RfqModal({ product, onClose, variant }: RfqModalProps) {
   // No prefilled identity: a buyer enters their own details. Only the quantity
   // is seeded, from the product's minimum order — never a fake name, company,
   // GSTIN or PIN that could be submitted as-is.
@@ -38,6 +41,11 @@ export default function RfqModal({ product, onClose }: RfqModalProps) {
   const estimatedMaterialValue = numericTons * product.pricePerTonInr;
   const estimatedFreightLoading = Math.round(estimatedMaterialValue * 0.018); // ~1.8% contrast effect anchoring
 
+  // The configured variant, sanitised to safe leaves and formatted for display.
+  // An empty selection adds nothing to the request or the preview.
+  const safeVariant = sanitizeVariant(variant);
+  const variantSummary = formatVariant(safeVariant, variantFieldsFor(product.category));
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -58,6 +66,9 @@ export default function RfqModal({ product, onClose }: RfqModalProps) {
             .map((part) => part.trim())
             .filter(Boolean)
             .join(' | ') || null,
+          // Sent only when the buyer configured something, so a plain RFQ body
+          // is byte-identical to before.
+          ...(Object.keys(safeVariant).length > 0 ? { variant: safeVariant } : {}),
         }),
       });
 
@@ -273,6 +284,15 @@ export default function RfqModal({ product, onClose }: RfqModalProps) {
                   </div>
                 </div>
               </div>
+
+              {variantSummary && (
+                <div className="rounded-xl border border-blue-500/30 bg-slate-950/60 px-4 py-3">
+                  <span className="text-[10px] font-mono uppercase tracking-widest text-blue-400">
+                    Configured specification
+                  </span>
+                  <p className="mt-1 text-[10px] leading-relaxed text-slate-300">{variantSummary}</p>
+                </div>
+              )}
 
               {/* Mandatory rate policy */}
               <p className="text-[10px] text-slate-500 font-mono">

@@ -4,6 +4,7 @@ import { getProductById } from '@/services/catalogService';
 import { getStaffIdentity } from '@/services/authService';
 import { createSupabaseServerClient } from '@/lib/supabaseServer';
 import { RATE_LIMITS, checkRateLimit, clientIpFromHeaders } from '@/lib/rateLimit';
+import { formatVariant, sanitizeVariant, variantFieldsFor } from '@/lib/variantConfig';
 
 /**
  * Resolve the signed-in buyer's `auth.users.id`, if there is one.
@@ -65,7 +66,7 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
-    const { buyerName, companyName, gstNumber, tons, productId, pincode, customSpecs } = body;
+    const { buyerName, companyName, gstNumber, tons, productId, pincode, customSpecs, variant } = body;
 
     if (!buyerName || !companyName || !gstNumber || !tons || !productId || !pincode) {
       return NextResponse.json(
@@ -116,6 +117,21 @@ export async function POST(request: Request) {
 
     const inquiryReference = `RFQ-${Date.now().toString(36).toUpperCase()}`;
 
+    // Optional structured variant (the category-aware configurator). A non-object
+    // is rejected outright; anything else is reduced to safe leaves and appended
+    // to the free-text custom specs — no schema change, no unit conversion.
+    let variantText = '';
+    if (variant !== undefined && variant !== null) {
+      if (typeof variant !== 'object' || Array.isArray(variant)) {
+        return NextResponse.json({ error: 'variant must be an object' }, { status: 400 });
+      }
+      variantText = formatVariant(sanitizeVariant(variant), variantFieldsFor(product.category));
+    }
+
+    const composedSpecs = [customSpecs ? String(customSpecs).trim() : '', variantText]
+      .filter(Boolean)
+      .join(' | ');
+
     // A signed-in buyer's request is linked to their account so it shows up
     // in their portal's "My RFQs". An anonymous request is logged exactly as
     // before.
@@ -130,7 +146,7 @@ export async function POST(request: Request) {
       productId: product.id,
       productName: product.name,
       pincode: String(pincode).trim(),
-      customSpecs: customSpecs ? String(customSpecs).trim() : null,
+      customSpecs: composedSpecs || null,
       status: 'PENDING',
       userId: sessionUserId,
     });

@@ -1,5 +1,6 @@
 import { SteelProduct } from '@/types/steel';
 import { getProductWhatsAppUrl, hasWhatsAppNumber } from '@/lib/whatsapp';
+import type { VariantSelection } from '@/lib/variantConfig';
 import { MessageCircle } from 'lucide-react';
 
 interface WhatsAppButtonProps {
@@ -9,6 +10,8 @@ interface WhatsAppButtonProps {
   /** Overrides the default label. */
   label?: string;
   className?: string;
+  /** Optional configured variant, appended to the pre-filled message. */
+  variant?: VariantSelection;
 }
 
 /**
@@ -23,12 +26,13 @@ export default function WhatsAppButton({
   size = 'sm',
   label,
   className = '',
+  variant,
 }: WhatsAppButtonProps) {
   // Without a resolvable number the link would point nowhere useful, so
   // render nothing rather than a dead button.
   if (!hasWhatsAppNumber()) return null;
 
-  const url = getProductWhatsAppUrl(product);
+  const url = getProductWhatsAppUrl(product, variant);
   const text = label ?? (size === 'lg' ? 'Inquire on WhatsApp' : 'WhatsApp');
 
   const sizing =

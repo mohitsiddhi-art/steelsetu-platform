@@ -2,15 +2,18 @@
 
 import { useState } from 'react';
 import { SteelProduct } from '@/types/steel';
+import type { VariantSelection } from '@/lib/variantConfig';
 import RfqModal from '@/components/common/RfqModal';
 import { FileText } from 'lucide-react';
 
 interface ProductDetailRfqProps {
   product: SteelProduct;
+  /** Optional configured variant, carried into the RFQ body. */
+  variant?: VariantSelection;
 }
 
 /** Sidebar action on the product detail page — opens the RFQ form. */
-export default function ProductDetailRfq({ product }: ProductDetailRfqProps) {
+export default function ProductDetailRfq({ product, variant }: ProductDetailRfqProps) {
   const [open, setOpen] = useState(false);
 
   // A row is only unorderable when it is neither in stock nor flagged
@@ -34,7 +37,7 @@ export default function ProductDetailRfq({ product }: ProductDetailRfqProps) {
         No advance payment · Credit terms available
       </div>
 
-      <RfqModal product={open ? product : null} onClose={() => setOpen(false)} />
+      <RfqModal product={open ? product : null} variant={variant} onClose={() => setOpen(false)} />
     </>
   );
 }

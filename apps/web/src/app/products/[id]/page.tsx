@@ -4,12 +4,12 @@ import { connection } from 'next/server';
 import { notFound } from 'next/navigation';
 import Navbar from '@/components/layout/Navbar';
 import { getProductBySlugOrId, getProducts, CATEGORY_LABELS } from '@/services/catalogService';
+import { getBrands as getMasterBrands } from '@/services/platformService';
 import { SteelProduct } from '@/types/steel';
 import { formatInr, formatMm, formatRate, formatSpecValue, formatTons, humanizeSpecKey } from '@/lib/format';
 import { dispatchUnit, unitLabel } from '@/lib/productDisplay';
-import RfqModal from '@/components/catalog/ProductDetailRfq';
 import ProductTile from '@/components/catalog/ProductTile';
-import WhatsAppButton from '@/components/catalog/WhatsAppButton';
+import VariantConfigurator from '@/components/catalog/VariantConfigurator';
 import { ArrowLeft, Factory, Package, Ruler, ScrollText, ShieldCheck } from 'lucide-react';
 
 interface ProductDetailProps {
@@ -58,6 +58,9 @@ export default async function ProductDetailPage({ params }: ProductDetailProps) 
   const related = (await getProducts({ category: product.category, sort: 'name_asc' }))
     .filter((p) => p.id !== product.id)
     .slice(0, 3);
+  // The 78 master brands for the configurator's brand picker (the free-text
+  // "Custom / Any Mill" option is added by the configurator itself).
+  const brandOptions = (await getMasterBrands()).map((b) => b.name);
 
   const specs = Object.entries(product.specifications ?? {});
 
@@ -301,14 +304,7 @@ export default async function ProductDetailPage({ params }: ProductDetailProps) 
                 </div>
               </div>
 
-              <RfqModal product={product} />
-
-              <WhatsAppButton
-                product={product}
-                size="lg"
-                label="Inquire on WhatsApp for Best Rate"
-                className="mt-3"
-              />
+              <VariantConfigurator product={product} brandOptions={brandOptions} />
 
               <p className="text-center text-[10px] text-slate-600">
                 Formal quotation issued within 1 working day
