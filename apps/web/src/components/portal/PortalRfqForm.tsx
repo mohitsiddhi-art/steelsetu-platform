@@ -52,7 +52,7 @@ export default function PortalRfqForm({
     const next = products.find((product) => product.id === value);
     // Pre-fill the tonnage with the mill's minimum, so the buyer starts
     // from an orderable quantity instead of an empty box.
-    if (next && next.minimumOrderTons > 0) {
+    if (next && next.minimumOrderTons !== undefined && next.minimumOrderTons > 0) {
       setTons(String(next.minimumOrderTons));
     }
   }
@@ -115,7 +115,7 @@ export default function PortalRfqForm({
           type="number"
           inputMode="decimal"
           required
-          placeholder={selected ? String(selected.minimumOrderTons) : '50'}
+          placeholder={selected?.minimumOrderTons !== undefined ? String(selected.minimumOrderTons) : '50'}
           name="tons"
         />
 
@@ -145,7 +145,7 @@ export default function PortalRfqForm({
         <p className="ss-tabular mt-4 rounded-lg bg-ss-light px-3.5 py-2.5 text-[0.78rem] text-ss-muted">
           {t(RFQ_COPY.quantity.en, RFQ_COPY.quantity.hi)}:{' '}
           <strong className="text-ss-text">
-            {selected.minimumOrderTons} MT
+            {selected.minimumOrderTons !== undefined ? `${selected.minimumOrderTons} MT` : 'On request'}
           </strong>{' '}
           · {t(RFQ_COPY.tons.en, RFQ_COPY.tons.hi)}:{' '}
           <strong className="text-ss-text">

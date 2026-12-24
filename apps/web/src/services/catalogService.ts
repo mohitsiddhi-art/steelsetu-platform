@@ -477,7 +477,10 @@ function toProduct(row: ProductRowExt): SteelProduct {
     yieldStrengthMpa:
       typeof yieldStrength === 'number' ? yieldStrength : undefined,
     pricePerTonInr: num(row.price_per_ton_inr),
-    minimumOrderTons: num(row.minimum_order_tons, 1),
+    minimumOrderTons:
+      row.minimum_order_tons === null || row.minimum_order_tons === undefined
+        ? undefined
+        : num(row.minimum_order_tons),
     inventoryTons: num(row.inventory_tons),
     isInStock: row.is_in_stock ?? num(row.inventory_tons) > 0,
     brand: row.brand ?? undefined,

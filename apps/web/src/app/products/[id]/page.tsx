@@ -302,7 +302,7 @@ export default async function ProductDetailPage({ params }: ProductDetailProps) 
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-slate-400">Minimum order</span>
                   <span className="font-mono font-semibold text-slate-200">
-                    {product.rateOnRequest
+                    {product.rateOnRequest || product.minimumOrderTons === undefined
                       ? 'On request'
                       : `${product.minimumOrderTons} ${unitLabel(product)}`}
                   </span>

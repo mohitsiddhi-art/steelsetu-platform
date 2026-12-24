@@ -63,7 +63,7 @@ export interface SteelProduct {
   coating: CoatingStandard;
   yieldStrengthMpa?: number;
   pricePerTonInr: number;
-  minimumOrderTons: number;
+  minimumOrderTons?: number; // absent when the row publishes no MOQ
   inventoryTons: number;
   isInStock: boolean;
 

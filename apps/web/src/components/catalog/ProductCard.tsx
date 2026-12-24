@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { SteelProduct } from '@/types/steel';
-import { formatMm, formatRate } from '@/lib/format';
+import { ABSENT, formatMm, formatRate } from '@/lib/format';
 import { dispatchUnit, productBadge, unitLabel } from '@/lib/productDisplay';
 import { getApproxWeightPerPiece } from '@/lib/costEstimator';
 import RfqModal from '@/components/common/RfqModal';
@@ -62,6 +62,14 @@ export default function ProductCard({ product, categoryLabel }: ProductCardProps
         : 'text-emerald-400';
 
   const weightInfo = getApproxWeightPerPiece(product);
+
+  // A missing coating and a literal `NONE` are the same thing: no answer. The
+  // detail page renders `—` for both; the card printed the raw code.
+  const coatingCell =
+    !product.coating || product.coating.trim().toUpperCase() === 'NONE' ? ABSENT : product.coating;
+
+  // No published MOQ → no chip. (It used to print "· min 1 MT" on 54 cards.)
+  const moq = product.minimumOrderTons;
 
   // Badge wording comes from the row's own fields — coating, surface finish,
   // grade, category — never from substrings of the product name, which used to
@@ -130,7 +138,13 @@ export default function ProductCard({ product, categoryLabel }: ProductCardProps
           </div>
           <div className="min-w-0">
             <dt className="font-mono uppercase tracking-wider text-slate-500">Coating</dt>
-            <dd className="mt-0.5 truncate font-mono text-slate-200">{product.coating}</dd>
+            <dd
+              className={`mt-0.5 truncate font-mono ${
+                coatingCell === ABSENT ? 'text-slate-500' : 'text-slate-200'
+              }`}
+            >
+              {coatingCell}
+            </dd>
           </div>
           {dispatch && (
             <div className="min-w-0">
@@ -149,7 +163,14 @@ export default function ProductCard({ product, categoryLabel }: ProductCardProps
         {/* Approx Weight per piece / unit */}
         <div className="mt-2 flex items-center gap-1.5 text-[11px] text-blue-400 font-mono">
           <Scale className="h-3.5 w-3.5 text-blue-400" />
-          <span>Unit Weight / Length: {weightInfo.value} {weightInfo.unit}</span>
+          <span>
+            Unit Weight / Length:{' '}
+            {weightInfo ? (
+              `${weightInfo.value} ${weightInfo.unit}`
+            ) : (
+              <span className="text-slate-500">{ABSENT}</span>
+            )}
+          </span>
         </div>
 
             <div className="flex items-end justify-between gap-3 border-t border-slate-800/80 pt-3">
@@ -170,8 +191,8 @@ export default function ProductCard({ product, categoryLabel }: ProductCardProps
               {product.inventoryTons > 0
                 ? `${product.inventoryTons} ${unitLabel(product)} in Burrabazar Stock`
                 : 'Allocation Required'}
-              {product.minimumOrderTons > 0 && (
-                <span className="text-slate-500 font-mono">· min {product.minimumOrderTons} {unitLabel(product)}</span>
+              {moq !== undefined && moq > 0 && (
+                <span className="text-slate-500 font-mono">· min {moq} {unitLabel(product)}</span>
               )}
             </div>
           </div>

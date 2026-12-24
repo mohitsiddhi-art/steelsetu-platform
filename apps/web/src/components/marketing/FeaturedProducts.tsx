@@ -150,11 +150,13 @@ export default function FeaturedProducts({
                         label="Colour"
                         value={product.colour ?? 'As per mill finish'}
                       />
-                      <Spec
-                        icon={<Package className="h-3.5 w-3.5" aria-hidden="true" />}
-                        label="Min. Order"
-                        value={`${formatTons(product.minimumOrderTons)} ${unitLabel(product)}`}
-                      />
+                      {product.minimumOrderTons !== undefined && (
+                        <Spec
+                          icon={<Package className="h-3.5 w-3.5" aria-hidden="true" />}
+                          label="Min. Order"
+                          value={`${formatTons(product.minimumOrderTons)} ${unitLabel(product)}`}
+                        />
+                      )}
                       {product.city && (
                         <Spec
                           icon={<MapPin className="h-3.5 w-3.5" aria-hidden="true" />}

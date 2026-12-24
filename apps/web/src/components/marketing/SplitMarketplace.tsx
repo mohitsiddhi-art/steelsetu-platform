@@ -170,7 +170,11 @@ export default function SplitMarketplace({ products }: { products: SteelProduct[
                             </>
                           )}
                         </p>
-                        <p className="text-[10px] text-slate-500">MOQ: {product.minimumOrderTons || 1} {unitLabel(product)}</p>
+                        {product.minimumOrderTons !== undefined && (
+                          <p className="text-[10px] text-slate-500">
+                            MOQ: {product.minimumOrderTons} {unitLabel(product)}
+                          </p>
+                        )}
                       </div>
                     </div>
                   </div>

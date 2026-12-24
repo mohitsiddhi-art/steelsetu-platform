@@ -101,7 +101,9 @@ export async function POST(request: Request) {
       );
     }
 
-    if (quantity < product.minimumOrderTons) {
+    // Only enforce a minimum order the row actually publishes. A NULL MOQ is an
+    // absent answer, not a minimum of zero — so it enforces nothing.
+    if (product.minimumOrderTons !== undefined && quantity < product.minimumOrderTons) {
       return NextResponse.json(
         { error: `Minimum order quantity for this SKU is ${product.minimumOrderTons} MT` },
         { status: 400 }

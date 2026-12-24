@@ -292,7 +292,10 @@ export async function createRfqAction(
     return { ok: false, message: 'unknownProduct' };
   }
 
-  if (tons < product.minimumOrderTons) {
+  // A NULL MOQ is an absent answer, not a minimum of zero — so it enforces
+  // nothing. (It used to be mapped to a made-up `1`, which then blocked nothing
+  // but printed "min 1 MT" on 54 cards.)
+  if (product.minimumOrderTons !== undefined && tons < product.minimumOrderTons) {
     return { ok: false, message: 'belowMoq' };
   }
 

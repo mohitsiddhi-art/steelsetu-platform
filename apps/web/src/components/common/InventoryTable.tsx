@@ -97,7 +97,9 @@ export default function InventoryTable({ products }: InventoryTableProps) {
                     </td>
                     <td className="px-6 py-4">
                       <span className="text-emerald-400 font-semibold">{p.inventoryTons} MT</span>
-                      <span className="text-xs text-slate-500 block">Min: {p.minimumOrderTons} MT</span>
+                      {p.minimumOrderTons !== undefined && (
+                        <span className="text-xs text-slate-500 block">Min: {p.minimumOrderTons} MT</span>
+                      )}
                     </td>
                     <td className="px-6 py-4 font-mono font-semibold text-white">
                       ₹{p.pricePerTonInr.toLocaleString('en-IN')}

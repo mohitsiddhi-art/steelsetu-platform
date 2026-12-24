@@ -152,10 +152,20 @@ export function estimateCost(params: EstimateParams): EstimateResult {
   };
 }
 
-export function getApproxWeightPerPiece(product: SteelProduct): { value: number; unit: string } {
-  const t = product.thicknessMm || 0.5;
-  const w = product.widthMm || 1200;
-  const l = product.lengthMm || (product.category === 'PROFILE_SHEET' ? 3000 : 6000);
+export function getApproxWeightPerPiece(product: SteelProduct): { value: number; unit: string } | null {
+  const thickness = product.thicknessMm ?? 0;
+  const width = product.widthMm ?? 0;
+  const length = product.lengthMm ?? 0;
+
+  // A row that carries no dimension at all has no knowable unit weight. Until
+  // this guard, the code below fell through to `t=0.5, w=1200, l=6000` and
+  // printed the same fabricated **"28.26 kg/unit"** on all 33 dimension-less
+  // cards — a number the row never supplied. No dimensions, no answer.
+  if (thickness <= 0 && width <= 0 && length <= 0) return null;
+
+  const t = thickness || 0.5;
+  const w = width || 1200;
+  const l = length || (product.category === 'PROFILE_SHEET' ? 3000 : 6000);
 
   if (
     product.category === 'PROFILE_SHEET' ||
