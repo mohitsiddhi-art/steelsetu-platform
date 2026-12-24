@@ -64,6 +64,15 @@ export interface SteelProduct {
   yieldStrengthMpa?: number;
   pricePerTonInr: number;
   minimumOrderTons?: number; // absent when the row publishes no MOQ
+
+  /**
+   * Catalogue consolidation (migration 037). `false` = this row was merged into
+   * another SKU: it is not listed, and its URL 301s to `mergedIntoSku`'s page.
+   * Absent on the legacy `MOCK_PRODUCTS` accessories, which are always live.
+   */
+  isActive?: boolean;
+  /** The canonical hub SKU this row was merged into. */
+  mergedIntoSku?: string;
   inventoryTons: number;
   isInStock: boolean;
 

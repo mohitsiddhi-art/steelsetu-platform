@@ -3,10 +3,10 @@ import Link from 'next/link';
 import { connection } from 'next/server';
 import { notFound } from 'next/navigation';
 import Navbar from '@/components/layout/Navbar';
-import { getProductBySlugOrId, getProducts, CATEGORY_LABELS } from '@/services/catalogService';
+import { getProductBySlugOrId, getProducts, getFamilySiblings, CATEGORY_LABELS } from '@/services/catalogService';
 import { getBrands as getMasterBrands } from '@/services/platformService';
 import { SteelProduct } from '@/types/steel';
-import { formatInr, formatMm, formatRate, formatSpecValue, formatTons, humanizeSpecKey } from '@/lib/format';
+import { formatDims, formatInr, formatMm, formatRate, formatSpecValue, formatTons, humanizeSpecKey } from '@/lib/format';
 import { dispatchUnit, unitLabel } from '@/lib/productDisplay';
 import ProductTile from '@/components/catalog/ProductTile';
 import ProductDetailStickyActions from '@/components/catalog/ProductDetailStickyActions';
@@ -58,6 +58,10 @@ export default async function ProductDetailPage({ params }: ProductDetailProps) 
   const related = (await getProducts({ category: product.category, sort: 'name_asc' }))
     .filter((p) => p.id !== product.id)
     .slice(0, 3);
+  // The SKUs merged into this page by the Phase 2 consolidation. They have no
+  // page of their own (each 301s here), so this block is what keeps their rates
+  // visible — 17 of the 62 merged rows carry a live rate.
+  const family = await getFamilySiblings(product.sku);
   // The 78 master brands for the configurator's brand picker (the free-text
   // "Custom / Any Mill" option is added by the configurator itself).
   const brandOptions = (await getMasterBrands()).map((b) => b.name);
@@ -236,6 +240,46 @@ export default async function ProductDetailPage({ params }: ProductDetailProps) 
                   authorisation or channel-partner claim. Specifications are confirmed against the
                   mill test certificate before dispatch.
                 </p>
+              </section>
+            )}
+
+            {/* Phase 2 — the merged family. Deliberately NOT links: every one of
+                these URLs 301s to this same page, so they are presented as data
+                (with their SKU, so a buyer can quote them) rather than as
+                navigable cards. */}
+            {family.length > 0 && (
+              <section>
+                <h2 className="mb-1 text-sm font-semibold text-slate-200">
+                  Also available in this family
+                </h2>
+                <p className="mb-3 text-[11px] leading-relaxed text-slate-500">
+                  {family.length} related specification{family.length === 1 ? '' : 's'} merged into this
+                  page. Rates are each row&apos;s own — indicative, exclusive of GST and freight.
+                </p>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  {family.map((f) => (
+                    <div key={f.id} className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+                      <div className="text-[13px] font-semibold leading-snug text-slate-100">
+                        {f.name}
+                      </div>
+                      <div className="mt-1 font-mono text-[11px] text-slate-500">SKU: {f.sku}</div>
+                      <div className="mt-2 flex items-baseline gap-1">
+                        <span className="font-mono text-base font-bold text-white">
+                          {formatRate(f.pricePerTonInr, f.rateOnRequest)}
+                        </span>
+                        {!f.rateOnRequest && f.pricePerTonInr > 0 && (
+                          <span className="font-mono text-[11px] text-slate-400">/{unitLabel(f)}</span>
+                        )}
+                      </div>
+                      <div className="mt-1 text-[11px] text-slate-400">
+                        {formatDims(f.thicknessMm, f.widthMm)} ·{' '}
+                        {f.inventoryTons > 0
+                          ? `${formatTons(f.inventoryTons)} ${unitLabel(f)} in stock`
+                          : 'Allocation required'}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </section>
             )}
 

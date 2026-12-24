@@ -59,6 +59,15 @@ export interface Database {
            * /Pc, /Kg). Added by migration 033.
            */
           price_basis: string;
+          /**
+           * False = merged into another SKU (migration 037 / Phase 2). The row is
+           * kept in the table and listed by its hub; listings and the sitemap
+           * exclude it, and its URL 301s to the hub.
+           */
+          is_active: boolean;
+          archived_at: string | null;
+          /** The canonical hub SKU this row was merged into — the 301 target. */
+          merged_into_sku: string | null;
         };
         Insert: {
           id?: string;
@@ -95,6 +104,9 @@ export interface Database {
           lead_time_days?: number | null;
           /** `'MT'` (default) or `'unit'`. See the Row type. */
           price_basis?: string;
+          is_active?: boolean;
+          archived_at?: string | null;
+          merged_into_sku?: string | null;
         };
         Update: Partial<Database['public']['Tables']['products']['Insert']>;
         Relationships: [];

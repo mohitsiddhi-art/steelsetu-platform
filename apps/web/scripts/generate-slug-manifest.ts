@@ -88,7 +88,10 @@ export const MANIFEST_BUILT_AT = ${JSON.stringify(new Date().toISOString())};
 async function main() {
   loadEnv();
   try {
-    const products = await fetchRows('products?select=id,slug,sku&limit=2000');
+    // `is_active=eq.true` only: the 62 soft-archived (merged) rows must drop out
+    // of the guard, or their SKU/id forms would keep answering 200 while their
+    // slug 301s to the hub.
+    const products = await fetchRows('products?select=id,slug,sku&is_active=eq.true&limit=2000');
     const brands = await fetchRows('brands?select=slug&limit=2000');
 
     const ids = products.map((p) => p.id).filter((v): v is string => Boolean(v));

@@ -4,7 +4,7 @@
     "private": true,
     "scripts": {
         "dev": "next dev",
-        "build": "tsx scripts/generate-slug-manifest.ts && next build --webpack",
+        "build": "tsx scripts/generate-slug-manifest.ts && tsx scripts/generate-redirects.ts && next build --webpack",
         "start": "next start",
         "lint": "eslint"
     },

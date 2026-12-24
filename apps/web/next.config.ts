@@ -1,4 +1,6 @@
 import type { NextConfig } from "next";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 /**
  * Security headers.
@@ -63,11 +65,52 @@ const SECURITY_HEADERS = [
   },
 ];
 
+/**
+ * Product 301s, generated at build time from `products.merged_into_sku`
+ * (see `scripts/generate-redirects.ts`). Phase 2 / Option B: 62 merged SKUs
+ * redirect to their canonical hub page.
+ *
+ * Read from disk rather than imported: a missing or malformed artefact must
+ * degrade to "no redirects" — the archived slugs then 404 via the proxy's slug
+ * manifest — instead of breaking the build. `next.config.ts` loads before
+ * everything else, so it is the one module that must never throw.
+ *
+ * `statusCode: 301` is pinned deliberately: Next sends **308** for
+ * `permanent: true`.
+ *
+ * Ordering: Next matches `headers()` -> `redirects()` -> rewrites -> Proxy
+ * (`src/proxy.ts`) -> filesystem. So these rules are resolved *before* the
+ * proxy's slug guard, which is what lets an archived slug answer 301 rather
+ * than the manifest's 404.
+ */
+function productRedirects(): { source: string; destination: string; statusCode: 301 }[] {
+  try {
+    const file = resolve(process.cwd(), "src/generated/productRedirects.json");
+    const parsed = JSON.parse(readFileSync(file, "utf8")) as {
+      rules?: { source?: unknown; destination?: unknown }[];
+    };
+    return (parsed.rules ?? [])
+      .filter(
+        (r): r is { source: string; destination: string } =>
+          typeof r.source === "string" &&
+          r.source.startsWith("/products/") &&
+          typeof r.destination === "string" &&
+          r.destination.startsWith("/products/")
+      )
+      .map((r) => ({ source: r.source, destination: r.destination, statusCode: 301 as const }));
+  } catch {
+    return [];
+  }
+}
+
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   experimental: {
     agentUpgrade: 'security',
+  },
+  async redirects() {
+    return productRedirects();
   },
   async headers() {
     return [

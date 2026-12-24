@@ -503,6 +503,8 @@ function toProduct(row: ProductRowExt): SteelProduct {
     stockUpdatedAt: row.stock_updated_at ?? undefined,
     brandId: row.brand_id ?? undefined,
     slug: row.slug ?? undefined,
+    isActive: row.is_active ?? true,
+    mergedIntoSku: row.merged_into_sku ?? undefined,
     research: toResearch(row.research),
     // A null price/stock is a real state for the master-catalogue items (the
     // source publishes no rate), so it is flagged rather than flattened to 0.
@@ -593,13 +595,30 @@ export function coatingZincMass(coating: string | undefined): number | undefined
 
 export async function getProducts(filters: CatalogFilters = {}): Promise<SteelProduct[]> {
   let dbProducts: SteelProduct[] = [];
-  const { data, error } = await supabase.from('products').select('*').limit(500);
+  // Phase 2 (Option B): only the 25 canonical hubs are listed. The 62 merged
+  // SKUs are soft-archived (`is_active = false`), stay in the table, and are
+  // reachable through their hub's "Also available in this family" block.
+  const { data, error } = await supabase
+    .from('products')
+    .select('*')
+    .eq('is_active', true)
+    .limit(500);
   if (!error && data && data.length > 0) {
     dbProducts = data.map(toProduct);
   }
 
+  // The legacy hand-seeded rows below share SKUs with catalogue rows, so a
+  // merged SKU could otherwise re-enter the listing through MOCK_PRODUCTS.
+  const { data: mergedRows } = await supabase
+    .from('products')
+    .select('sku')
+    .eq('is_active', false)
+    .limit(500);
+  const mergedSkus = new Set((mergedRows ?? []).map((r) => r.sku));
+
   const map = new Map<string, SteelProduct>();
   for (const p of MOCK_PRODUCTS) {
+    if (mergedSkus.has(p.sku)) continue;
     map.set(p.sku, p);
   }
   for (const p of dbProducts) {
@@ -665,6 +684,25 @@ export async function getProductById(id: string): Promise<SteelProduct | null> {
     return toProduct(data);
   }
   return MOCK_PRODUCTS.find((p) => p.id === id) || null;
+}
+
+/**
+ * The SKUs merged into a hub — read WITHOUT the `is_active` filter, because an
+ * archived row is exactly what this returns.
+ *
+ * Feeds the hub page's "Also available in this family" block, which is what keeps
+ * the live rates on the merged rows visible after they stop being standalone
+ * pages (17 of the 62 merged SKUs carry a rate).
+ */
+export async function getFamilySiblings(hubSku: string): Promise<SteelProduct[]> {
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(hubSku)) return [];
+  const { data, error } = await supabase
+    .from('products')
+    .select('*')
+    .eq('merged_into_sku', hubSku)
+    .order('name', { ascending: true });
+  if (error || !data) return [];
+  return data.map(toProduct);
 }
 
 export async function getProductBySku(sku: string): Promise<SteelProduct | null> {
