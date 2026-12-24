@@ -156,7 +156,14 @@ const emptyLine = (): DraftLine => ({
   gstRatePct: '18',
 });
 
-export default function TradeDeskCrmClient({ initialRfqs }: { initialRfqs: unknown[] }) {
+export default function TradeDeskCrmClient({
+  initialRfqs,
+  isStaff = false,
+}: {
+  initialRfqs: unknown[];
+  /** True for a verified staff session — the page renders the desk tools above. */
+  isStaff?: boolean;
+}) {
   const [snapshot, setSnapshot] = useState<ErpSnapshot>(EMPTY_CRM_SNAPSHOT);
   const [members, setMembers] = useState<ErpMember[]>([]);
   const [loading, setLoading] = useState(true);
@@ -249,25 +256,52 @@ export default function TradeDeskCrmClient({ initialRfqs }: { initialRfqs: unkno
   return (
     <div className="mx-auto w-full max-w-7xl space-y-6 px-6 pb-16 pt-8">
       <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-blue-300">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-blue-300">
             <Building2 size={14} /> Trade Desk ERP
+            {/* One component serves both audiences, so the role is stated here
+                instead of being inferred from whichever panels render above it. */}
+            {isStaff ? (
+              <span className="inline-flex items-center rounded-full border border-blue-700 bg-blue-950/60 px-2 py-0.5 normal-case tracking-normal text-blue-300">
+                Staff workspace
+              </span>
+            ) : (
+              <span className="inline-flex items-center rounded-full border border-slate-700 bg-slate-900 px-2 py-0.5 normal-case tracking-normal text-slate-300">
+                Your tenant
+              </span>
+            )}
           </div>
           <h1 className="mt-1 text-xl font-bold text-white">
             {loading ? 'Loading your workspace…' : merchant?.legalName ?? 'No merchant yet'}
           </h1>
-          <p className="mt-1 text-[11px] text-slate-400">
-            {merchant ? (
-              <>
-                {merchant.brandName ? `${merchant.brandName} · ` : ''}
-                {merchant.gstin ? <span className="font-mono">{merchant.gstin}</span> : 'No GSTIN yet'}
-                {merchant.city ? ` · ${merchant.city}` : ''} · prefix{' '}
-                <span className="font-mono">{merchant.invoicePrefix}</span> · GST {merchant.defaultGstPct}%
-              </>
-            ) : (
-              'Your own tenant — every row below is scoped to this account only.'
-            )}
-          </p>
+          {/* Identity line only once a tenant exists — never a row of empty
+              fields, and a missing GSTIN is actionable rather than dead copy. */}
+          {merchant && (
+            <p className="mt-1 text-[11px] text-slate-400">
+              {merchant.brandName ? `${merchant.brandName} · ` : ''}
+              {merchant.gstin ? (
+                <span className="font-mono">{merchant.gstin}</span>
+              ) : (
+                <>
+                  <span className="text-amber-300">No GSTIN on file — </span>
+                  <button
+                    type="button"
+                    onClick={() => setTab('settings')}
+                    className="text-blue-300 underline hover:text-blue-200"
+                  >
+                    add it in Settings
+                  </button>
+                </>
+              )}
+              {merchant.city ? ` · ${merchant.city}` : ''} · prefix{' '}
+              <span className="font-mono">{merchant.invoicePrefix}</span> · GST {merchant.defaultGstPct}%
+            </p>
+          )}
+          {!merchant && !loading && (
+            <p className="mt-1 text-[11px] text-slate-400">
+              No tenant yet — every row below is scoped to this account alone once it exists.
+            </p>
+          )}
         </div>
         <button
           onClick={() => void refresh()}

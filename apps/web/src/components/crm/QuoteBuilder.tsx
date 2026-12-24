@@ -30,6 +30,8 @@ export interface BuilderRfq {
 export interface BuilderSupplier {
   id: string;
   name: string;
+  /** `mill` rows are catalogue mill references (also listed on /brands). */
+  supplierType?: string;
 }
 
 const emptyLine = (): QuoteLine => ({
@@ -73,6 +75,17 @@ export default function QuoteBuilder({
   } | null>(null);
 
   const selectedRfq = rfqs.find((r) => r.referenceId === rfqReference) ?? null;
+
+  // Mills are the catalogue's mill *references* (the same names are listed on
+  // /brands), so they are grouped apart from the trade counterparties instead of
+  // being mixed into one list — nothing is dropped, but the two kinds of row can
+  // never read as duplicates of each other.
+  const { intermediaries, mills } = useMemo(() => {
+    const millRows: BuilderSupplier[] = [];
+    const counterparties: BuilderSupplier[] = [];
+    for (const s of suppliers) (s.supplierType === 'mill' ? millRows : counterparties).push(s);
+    return { intermediaries: counterparties, mills: millRows };
+  }, [suppliers]);
 
   const totals = useMemo(() => {
     const subtotal = round2(
@@ -210,8 +223,14 @@ export default function QuoteBuilder({
           >
             <option value="">— select an RFQ —</option>
             {rfqs.map((r) => (
-              <option key={r.referenceId} value={r.referenceId}>
-                {r.referenceId} · {r.companyName} · {(r.productName ?? 'item')} · {r.tons} MT
+              // Kept short so the option never truncates on a phone; the full
+              // detail still travels in `title` and into the line item on pick.
+              <option
+                key={r.referenceId}
+                value={r.referenceId}
+                title={`${r.referenceId} · ${r.companyName} · ${r.productName ?? 'item'} · ${r.tons} MT`}
+              >
+                {r.referenceId} · {r.companyName} · {r.tons} MT
               </option>
             ))}
           </select>
@@ -228,10 +247,28 @@ export default function QuoteBuilder({
             className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-blue-500 focus:outline-none"
           >
             <option value="">— desk / unassigned —</option>
-            {suppliers.map((s) => (
-              <option key={s.id} value={s.id}>{s.name}</option>
-            ))}
+            {intermediaries.length > 0 && (
+              <optgroup label="Trade desk / stockists">
+                {intermediaries.map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </optgroup>
+            )}
+            {mills.length > 0 && (
+              <optgroup label={`Mills (brand references) — ${mills.length}`}>
+                {mills.map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </optgroup>
+            )}
           </select>
+          {mills.length > 0 && (
+            <span className="mt-1 block text-[10px] leading-tight text-slate-500">
+              Mills are the catalogue&apos;s mill references (they also appear on{' '}
+              <a href="/brands" className="text-blue-400 hover:underline">/brands</a>) — the trade
+              desk / stockist rows are the direct counterparties.
+            </span>
+          )}
         </label>
 
         <label className="block">

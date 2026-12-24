@@ -40,7 +40,13 @@ export default async function TradeDeskPage() {
   // The supplier picker is only needed for the staff quote builder, and
   // `suppliers` is a public-read directory.
   const suppliers = staff
-    ? (await getSuppliers()).map((s) => ({ id: s.id, name: s.name }))
+    ? (await getSuppliers()).map((s) => ({
+        id: s.id,
+        name: s.name,
+        // Carried so the desk can group mills apart from trade intermediaries
+        // instead of showing one undifferentiated list.
+        supplierType: s.supplierType,
+      }))
     : [];
 
   const orders = staff ? await getStaffOrders() : [];
@@ -72,7 +78,7 @@ export default async function TradeDeskPage() {
         )}
       </div>
 
-      <TradeDeskCrmClient initialRfqs={initialRfqs} />
+      <TradeDeskCrmClient initialRfqs={initialRfqs} isStaff={staff !== null} />
     </div>
   );
 }

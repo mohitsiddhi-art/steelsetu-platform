@@ -1,5 +1,6 @@
 import { createSupabaseServerClient } from '@/lib/supabaseServer';
 import { emitTenantNotification } from '@/services/notificationService';
+import { getStaffIdentity } from '@/services/authService';
 import { DOCUMENT_STATUSES, canTransitionDocument } from '@/lib/docStatus';
 import type { DocumentStatus } from '@/lib/docStatus';
 import {
@@ -189,6 +190,12 @@ function toMerchant(row: Record<string, any>): Merchant {
  *
  * Idempotent: an existing merchant owned by the caller is returned as-is, so
  * repeated page loads never mint a second tenant.
+ *
+ * A verified **staff** session never mints one. Staff read the desk through the
+ * staff tools above the ERP panel; they are not a trading tenant, and creating a
+ * blank "Staff" merchant on every visit was exactly what filled the page with an
+ * empty identity (`No GSTIN yet`) instead of real data. Staff still see any
+ * tenant they already belong to, so this is a guard on *creation*, not on reading.
  */
 export async function bootstrapMerchant(): Promise<Result<Merchant>> {
   const uid = await sessionUserId();
@@ -196,37 +203,17 @@ export async function bootstrapMerchant(): Promise<Result<Merchant>> {
 
   const client = await createSupabaseServerClient();
 
-  // 1. Already a member of a tenant? Use the oldest one.
-  const { data: memberships, error: memberError } = await client
-    .from('merchant_members')
-    .select('merchant_id, created_at')
-    .eq('user_id', uid)
-    .order('created_at', { ascending: true })
-    .limit(1);
+  const existing = await findExistingMerchant(client, uid);
+  if (existing) return { ok: true, data: existing };
 
-  if (memberError) return { ok: false, error: memberError.message };
-
-  if (memberships && memberships.length > 0) {
-    const { data: existing } = await client
-      .from('merchants')
-      .select('*')
-      .eq('id', memberships[0].merchant_id)
-      .maybeSingle();
-    if (existing) return { ok: true, data: toMerchant(existing) };
+  // No tenant — and a staff session must not get one minted for it.
+  if (await getStaffIdentity()) {
+    return { ok: false, error: 'Staff sessions do not own a merchant tenant.' };
   }
 
-  // 2. Own a tenant but lost the membership row? Return it.
-  const { data: owned } = await client
-    .from('merchants')
-    .select('*')
-    .eq('owner_user_id', uid)
-    .order('created_at', { ascending: true })
-    .limit(1);
-  if (owned && owned.length > 0) return { ok: true, data: toMerchant(owned[0]) };
-
-  // 3. Create the tenant, then the owner membership. The membership insert is
-  //    the tenancy anchor: without it the helper returns false and every
-  //    tenant table stays invisible.
+  // Create the tenant, then the owner membership. The membership insert is
+  // the tenancy anchor: without it the helper returns false and every
+  // tenant table stays invisible.
   const { data: profile } = await client
     .from('user_profiles')
     .select('first_name, last_name, company, gstin, city, phone')
@@ -261,6 +248,46 @@ export async function bootstrapMerchant(): Promise<Result<Merchant>> {
   if (linkError) return { ok: false, error: linkError.message };
 
   return { ok: true, data: toMerchant(created) };
+}
+
+/**
+ * Pure lookup of the tenant the caller already belongs to — never writes.
+ *
+ * Split out of `bootstrapMerchant()` so the read paths and the staff guard can
+ * resolve an existing tenant without any possibility of creating one.
+ */
+async function findExistingMerchant(
+  client: Awaited<ReturnType<typeof createSupabaseServerClient>>,
+  uid: string
+): Promise<Merchant | null> {
+  // 1. Already a member of a tenant? Use the oldest one.
+  const { data: memberships, error: memberError } = await client
+    .from('merchant_members')
+    .select('merchant_id, created_at')
+    .eq('user_id', uid)
+    .order('created_at', { ascending: true })
+    .limit(1);
+
+  if (memberError) return null;
+
+  if (memberships && memberships.length > 0) {
+    const { data: existing } = await client
+      .from('merchants')
+      .select('*')
+      .eq('id', memberships[0].merchant_id)
+      .maybeSingle();
+    if (existing) return toMerchant(existing);
+  }
+
+  // 2. Own a tenant but lost the membership row? Return it.
+  const { data: owned } = await client
+    .from('merchants')
+    .select('*')
+    .eq('owner_user_id', uid)
+    .order('created_at', { ascending: true })
+    .limit(1);
+
+  return owned && owned.length > 0 ? toMerchant(owned[0]) : null;
 }
 
 /** Signed udhaar per party, straight from the append-only ledger. */

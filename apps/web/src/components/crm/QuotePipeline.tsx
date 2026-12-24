@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowRight,
+  ChevronDown,
   Copy,
   Check,
   Loader2,
@@ -39,6 +40,9 @@ export default function QuotePipeline({ quotes }: { quotes: StaffQuote[] }) {
   const [note, setNote] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'open'>('open');
+  // SSR-safe: an empty pipeline starts collapsed so a phone is not handed a
+  // full screen of "no quotations yet" before any real row exists.
+  const [open, setOpen] = useState(rows.length > 0);
 
   const visible = useMemo(
     () =>
@@ -92,9 +96,25 @@ export default function QuotePipeline({ quotes }: { quotes: StaffQuote[] }) {
     <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="flex items-center gap-2 text-sm font-bold text-white">
+          <button
+            type="button"
+            onClick={() => setOpen((v) => !v)}
+            aria-expanded={open}
+            aria-controls="quote-pipeline-body"
+            className="group flex items-center gap-2 text-sm font-bold text-white"
+          >
             <TrendingUp className="h-4 w-4 text-blue-300" /> Quotation pipeline
-          </h2>
+            {!open && (
+              <span className="rounded-full border border-slate-700 px-2 py-0.5 text-[10px] font-semibold text-slate-400">
+                {rows.length === 0 ? 'empty' : `${rows.length} quote${rows.length === 1 ? '' : 's'}`}
+              </span>
+            )}
+            <ChevronDown
+              className={`h-4 w-4 text-slate-500 transition-transform group-hover:text-slate-300 ${
+                open ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
           <p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-slate-400">
             Walk a quote through the desk&apos;s stages. Rates stay exactly as issued — this control only moves the
             stage. <span className="text-slate-300">Won</span> is stamped by the order itself, so it can never
@@ -117,6 +137,8 @@ export default function QuotePipeline({ quotes }: { quotes: StaffQuote[] }) {
         </div>
       </div>
 
+      {open && (
+        <div id="quote-pipeline-body">
       {/* stage census — counted from the rows in hand, not asserted */}
       <div className="mt-4 flex flex-wrap gap-2">
         {(['rate_locked', 'issued', 'negotiation', 'accepted', 'won'] as const).map((s) => (
@@ -228,6 +250,8 @@ export default function QuotePipeline({ quotes }: { quotes: StaffQuote[] }) {
               })}
             </tbody>
           </table>
+        </div>
+      )}
         </div>
       )}
 

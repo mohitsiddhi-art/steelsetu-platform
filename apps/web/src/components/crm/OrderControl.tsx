@@ -4,6 +4,7 @@ import { useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
   Loader2,
   MessageCircle,
   PackageCheck,
@@ -31,6 +32,8 @@ export default function OrderControl({ orders }: { orders: OrderSummary[] }) {
   const [note, setNote] = useState<Record<string, string>>({});
   const [banner, setBanner] = useState<{ ok: boolean; text: string } | null>(null);
   const [local, setLocal] = useState(orders);
+  // SSR-safe: an empty order book starts collapsed (nothing to act on yet).
+  const [open, setOpen] = useState(orders.length > 0);
 
   async function advance(order: OrderSummary) {
     const target = choice[order.id];
@@ -76,14 +79,37 @@ export default function OrderControl({ orders }: { orders: OrderSummary[] }) {
 
   return (
     <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-6">
-      <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-blue-300">
-        <PackageCheck size={14} /> Order Control
-      </div>
-      <h2 className="mt-1 text-base font-bold text-white">Controlled order lifecycle</h2>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-controls="order-control-body"
+        className="group flex w-full items-start justify-between gap-3 text-left"
+      >
+        <span className="min-w-0">
+          <span className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-blue-300">
+            <PackageCheck size={14} /> Order Control
+            {!open && (
+              <span className="rounded-full border border-slate-700 px-2 py-0.5 normal-case tracking-normal text-slate-400">
+                {local.length === 0 ? 'empty' : `${local.length} order${local.length === 1 ? '' : 's'}`}
+              </span>
+            )}
+          </span>
+          <span className="mt-1 block text-base font-bold text-white">Controlled order lifecycle</span>
+        </span>
+        <ChevronDown
+          className={`mt-0.5 h-4 w-4 shrink-0 text-slate-500 transition-transform group-hover:text-slate-300 ${
+            open ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
       <p className="mt-1 text-xs text-slate-400">
         Only legal next states are offered. The database trigger rejects anything else and records every change in the
         audit trail.
       </p>
+
+      {open && (
+      <div id="order-control-body">
 
       {banner && (
         <div
@@ -191,6 +217,8 @@ export default function OrderControl({ orders }: { orders: OrderSummary[] }) {
             );
           })}
         </div>
+      )}
+      </div>
       )}
     </section>
   );

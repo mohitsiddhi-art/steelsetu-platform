@@ -45,13 +45,20 @@ export default async function Navbar() {
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
           </Link>
         </nav>
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-3">
           <LanguageToggle />
           {staff ? (
             <>
-              <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-slate-300 border border-emerald-900/70 bg-emerald-950/40 px-2.5 py-1 rounded-md">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                {staff.email ?? 'Staff'}
+              {/* The account chip must never be squeezed by the scrollable nav, so
+                  it is `shrink-0` and clipping-free: the full address only appears
+                  from `md` up, and a short word stands in below that. */}
+              <span
+                title={staff.email ?? 'Staff session'}
+                className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-emerald-900/70 bg-emerald-950/40 px-2.5 py-1 text-xs text-slate-300 sm:inline-flex"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                <span className="md:hidden">Staff</span>
+                <span className="hidden md:inline">{staff.email ?? 'Staff'}</span>
               </span>
               <form action={signOutAction}>
                 <button
