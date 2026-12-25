@@ -1,44 +1,35 @@
 'use client';
 
-import { useState } from 'react';
 import { Activity, Send } from 'lucide-react';
 import { MarketRate } from '@/types/platform';
 import { formatInr } from '@/lib/format';
 
 /**
- * Steel benchmark-rate ticker with mandi tabs and a WhatsApp rate-lock button.
+ * Steel benchmark-rate ticker with a WhatsApp rate-lock button.
  *
- * The figures are indicative benchmarks, not a live feed. Each card previously
- * printed a false delta ("+₹250 today", "Stable") over a hard-coded array, which
- * told the reader the market had moved today when nothing had. The per-card
- * indicator is now a plain "Benchmark" label; the "Indicative Mandi Rates"
- * header and the "*Benchmark rates only. Confirm live quote via Trade Desk."
- * disclaimer are unchanged, and both rate-lock CTAs still carry the number.
+ * The figures are read straight from the `rates` prop, which the home page loads
+ * from `market_rates` — the same table the `/prices` page reads — so the home
+ * ticker and the rates page can never print different numbers for the same
+ * commodity.
+ *
+ * There is deliberately **no per-mandi split**: `market_rates` carries a single
+ * `city` per row (every seeded row is Kolkata), so the previous Burrabazar /
+ * Durgapur / Raipur tabs were backed by a hard-coded array that printed figures
+ * the desk does not publish (₹54,200 for TMT Fe 500D where the stored rate is
+ * ₹58,500) and never read the prop at all. The tabs and that array are gone.
+ *
+ * The "Indicative Mandi Rates" header, the per-card "Benchmark" label, the
+ * per-card WhatsApp rate-lock CTA and the "*Benchmark rates only. Confirm live
+ * quote via Trade Desk." disclaimer are unchanged — the figures are indicative
+ * benchmarks, not a live feed.
  */
 export default function PriceTicker({ rates }: { rates: MarketRate[] }) {
-  const [activeMandi, setActiveMandi] = useState<'BURRABAZAR' | 'DURGAPUR' | 'RAIPUR'>('BURRABAZAR');
+  // Never print a zero or a blank where no rate is published.
+  const priced = rates.filter((r) => Number.isFinite(r.price) && r.price > 0);
 
-  const mandiRates: Record<string, Array<{ name: string; spec: string; price: number }>> = {
-    BURRABAZAR: [
-      { name: 'TMT Rebar 12mm (Fe 500D)', spec: 'IS 1786', price: 54200 },
-      { name: 'PPGL Roofing Sheet 0.50mm', spec: 'AZ150', price: 78500 },
-      { name: 'MS Angle 50x50x6mm', spec: 'IS 2062', price: 54800 },
-      { name: 'Mount SDS Screws 12x55', spec: 'EPDM Washer', price: 1420 },
-      { name: 'GI Plain Sheet 0.45mm', spec: '120GSM', price: 68200 },
-    ],
-    DURGAPUR: [
-      { name: 'TMT Rebar 12mm (Secondary)', spec: 'IS 1786', price: 51800 },
-      { name: 'MS Billets (100x100mm)', spec: 'IS 2830', price: 44500 },
-      { name: 'Structural Channel 100x50', spec: 'IS 2062', price: 53200 },
-    ],
-    RAIPUR: [
-      { name: 'TMT Rebar 12mm (Primary)', spec: 'IS 1786', price: 52500 },
-      { name: 'MS Wire Rod 5.5mm', spec: 'HC Grade', price: 50900 },
-      { name: 'GI Wire 8G', spec: 'Galvanized', price: 56400 },
-    ],
-  };
-
-  const currentRates = mandiRates[activeMandi];
+  if (priced.length === 0) {
+    return null;
+  }
 
   return (
     <section
@@ -47,29 +38,13 @@ export default function PriceTicker({ rates }: { rates: MarketRate[] }) {
       aria-label="Indicative steel benchmark rates"
     >
       <div className="ss-container py-4 space-y-3">
-        {/* Mandi Selector Tabs & Action */}
+        {/* Header & action */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-[0.7rem] font-bold uppercase tracking-wider text-emerald-300">
               <Activity className="h-3.5 w-3.5" aria-hidden="true" />
               Indicative Mandi Rates
             </span>
-
-            <div className="inline-flex rounded-xl border border-white/10 bg-black/40 p-1 text-xs">
-              {(['BURRABAZAR', 'DURGAPUR', 'RAIPUR'] as const).map((mandi) => (
-                <button
-                  key={mandi}
-                  onClick={() => setActiveMandi(mandi)}
-                  className={`rounded-lg px-3 py-1.5 font-semibold transition-all ${
-                    activeMandi === mandi
-                      ? 'bg-blue-600 text-white shadow-lg'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {mandi.charAt(0) + mandi.slice(1).toLowerCase()}
-                </button>
-              ))}
-            </div>
             <span className="hidden lg:inline-block text-[10px] text-slate-500 italic">
               *Benchmark rates only. Confirm live quote via Trade Desk.
             </span>
@@ -86,43 +61,46 @@ export default function PriceTicker({ rates }: { rates: MarketRate[] }) {
           </a>
         </div>
 
-        {/* Ticker Cards / Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          {currentRates.map((item, idx) => {
-            return (
-              <div
-                key={idx}
-                className="rounded-xl border border-white/10 bg-white/5 p-3 flex flex-col justify-between hover:border-blue-500/50 transition-all"
-              >
-                <div>
-                  <div className="flex justify-between items-start">
-                    <span className="text-[11px] font-bold text-white line-clamp-1">{item.name}</span>
-                    <span className="text-[10px] text-slate-400 font-mono">{item.spec}</span>
-                  </div>
-                  <div className="mt-2 flex items-baseline justify-between gap-2">
-                    <span className="text-sm font-bold font-mono text-emerald-400">
-                      {formatInr(item.price)}
-                    </span>
-                    <span className="inline-flex shrink-0 items-center rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">
-                      Benchmark
-                    </span>
-                  </div>
+        {/* Ticker Cards / Strip — one card per stored rate row */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {priced.map((item) => (
+            <div
+              key={item.id}
+              className="rounded-xl border border-white/10 bg-white/5 p-3 flex flex-col justify-between hover:border-blue-500/50 transition-all"
+            >
+              <div>
+                <div className="flex justify-between items-start">
+                  <span className="text-[11px] font-bold text-white line-clamp-1">{item.commodity}</span>
+                  <span className="text-[10px] text-slate-400 font-mono">{item.spec}</span>
                 </div>
-
-                <div className="mt-3 pt-2 border-t border-white/5 flex justify-between items-center text-[10px]">
-                  <span className="text-slate-400 font-mono">Spot Despatch</span>
-                  <a
-                    href={`https://wa.me/919883051500?text=${encodeURIComponent(`Hello Singhi Trade Desk, I want to lock rate for ${item.name} at ₹${item.price}.`)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-ss-orange font-bold hover:underline inline-flex items-center gap-1"
-                  >
-                    Lock Rate &rarr;
-                  </a>
+                <div className="mt-2 flex items-baseline justify-between gap-2">
+                  <span className="text-sm font-bold font-mono text-emerald-400">
+                    {formatInr(item.price)}
+                    <span className="text-[10px] font-normal text-slate-400"> / {item.unit}</span>
+                  </span>
+                  <span className="inline-flex shrink-0 items-center rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-400">
+                    Benchmark
+                  </span>
                 </div>
               </div>
-            );
-          })}
+
+              <div className="mt-3 pt-2 border-t border-white/5 flex justify-between items-center text-[10px]">
+                <span className="text-slate-400 font-mono">
+                  {item.city ? `${item.city} desk` : 'Trade desk'}
+                </span>
+                <a
+                  href={`https://wa.me/919883051500?text=${encodeURIComponent(
+                    `Hello Singhi Trade Desk, I want to lock rate for ${item.commodity}${item.spec ? ` ${item.spec}` : ''} at ₹${item.price}.`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-ss-orange font-bold hover:underline inline-flex items-center gap-1"
+                >
+                  Lock Rate &rarr;
+                </a>
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     </section>

@@ -93,6 +93,8 @@ export interface MarketRate {
   changePct: number;
   city?: string;
   displayOrder: number;
+  /** `updated_at` from `market_rates` (ISO string) — powers the "last updated" line. */
+  updatedAt?: string;
 }
 
 /** A published article in the SEO blog module. */

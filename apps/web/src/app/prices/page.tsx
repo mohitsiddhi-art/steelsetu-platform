@@ -27,8 +27,38 @@ export const metadata: Metadata = {
 async function RatesMonitor() {
   const rates = await getMarketRates();
 
+  // Derived from the rows themselves, so the sentence can never drift from the
+  // table again — it previously advertised "structural channels, beams" that no
+  // row carries. The date is the newest `updated_at`, formatted deterministically
+  // (fixed timezone) so it is stable across renders.
+  const commodities = Array.from(new Set(rates.map((r) => r.commodity)));
+  const latest = rates.reduce<string | undefined>(
+    (newest, r) => (r.updatedAt && (!newest || r.updatedAt > newest) ? r.updatedAt : newest),
+    undefined
+  );
+  const updatedLabel = latest
+    ? new Date(latest).toLocaleDateString('en-GB', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'Asia/Kolkata',
+      })
+    : undefined;
+
   return (
     <div className="space-y-6">
+      {commodities.length > 0 && (
+        <p className="text-[11px] leading-relaxed text-slate-500">
+          {rates.length} benchmark {rates.length === 1 ? 'rate' : 'rates'} covering{' '}
+          {commodities.join(' · ')}
+          {updatedLabel && (
+            <>
+              {' · '}
+              <span className="text-slate-400">Last updated {updatedLabel}</span>
+            </>
+          )}
+        </p>
+      )}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {rates.map((rate, idx) => {
           return (
@@ -95,7 +125,7 @@ export default async function PricesPage() {
               Steel Market Rates Monitor
             </h1>
             <p className="mt-4 text-base leading-relaxed text-slate-300">
-              Institutional ex-mill and Burrabazar stockist benchmarks. Rates are indicative market references. Updated for TMT rebars, structural channels, beams, and color-coated coils.
+              Institutional ex-mill and Burrabazar stockist benchmarks. Rates are indicative market references — each card below names the commodity and specification it belongs to.
             </p>
             <p className="mt-2 text-xs text-ss-orange font-medium italic">
               *Prices shown are market benchmarks excluding GST & freight. Verified live quotes available via Trade Desk.

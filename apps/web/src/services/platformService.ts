@@ -127,6 +127,7 @@ function toRate(row: RateRow): MarketRate {
     changePct: num(row.change_pct),
     city: str(row.city),
     displayOrder: row.display_order,
+    updatedAt: row.updated_at,
   };
 }
 

@@ -259,6 +259,13 @@ export default async function ProductDetailPage({ params }: ProductDetailProps) 
                 <div className="grid gap-3 sm:grid-cols-3">
                   {family.map((f) => (
                     <div key={f.id} className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+                      {/* A merged row keeps its own uploaded photo — show it here so
+                          pictures already on file stay visible even though the row's
+                          own page now 301s to this hub. Siblings without a photo
+                          stay text-only (no generated tile inside this block). */}
+                      {f.imageUrl && (
+                        <ProductTile product={f} variant="strip" className="mb-3 overflow-hidden rounded-lg" />
+                      )}
                       <div className="text-[13px] font-semibold leading-snug text-slate-100">
                         {f.name}
                       </div>
