@@ -32,11 +32,20 @@ export default function PortalHeader({
       <div className="ss-container">
         <div className="flex h-16 items-center justify-between gap-3 sm:h-[4.5rem]">
           {/* Brand + back link */}
-          <div className="flex min-w-0 items-center gap-3">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             {/* The logo renders its own link to the home page, so it must not
                 be wrapped in another one — nesting anchors is invalid HTML
-                and breaks hydration. */}
-            <SteelsetuLogo tone="light" animated={false} compact size={34} className="shrink-0" />
+                and breaks hydration.
+                The full lockup is ~200px wide and cannot fit a phone alongside
+                the actions, so below `sm` only the mark is shown. */}
+            <SteelsetuLogo tone="light" variant="icon" size={32} className="shrink-0 sm:hidden" />
+            <SteelsetuLogo
+              tone="light"
+              animated={false}
+              compact
+              size={34}
+              className="shrink-0 max-sm:hidden"
+            />
             <span className="hidden h-6 w-px bg-ss-line sm:block" aria-hidden="true" />
             <Link
               href="/"
@@ -47,16 +56,20 @@ export default function PortalHeader({
             </Link>
             <Link
               href="/trade-desk"
-              className="ss-tap inline-flex items-center gap-1.5 rounded-lg border border-ss-orange/50 bg-ss-orange/10 px-3 py-1.5 text-[0.78rem] font-bold text-ss-orange transition-colors hover:bg-ss-orange/20"
+              className="ss-tap inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-ss-orange/50 bg-ss-orange/10 px-2.5 py-1.5 text-[0.78rem] font-bold text-ss-orange transition-colors hover:bg-ss-orange/20 sm:px-3"
             >
-              <Building2 className="h-3.5 w-3.5" />
-              Merchant Trade Desk &rarr;
+              <Building2 className="h-3.5 w-3.5 shrink-0" />
+              <span className="sm:hidden">Trade Desk</span>
+              <span className="hidden sm:inline">Merchant Trade Desk &rarr;</span>
             </Link>
           </div>
 
-          {/* Greeting + role chip + actions */}
-          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-            <div className="min-w-0 text-right">
+          {/* Greeting + role chip + actions.
+              On a phone the greeting is dropped: the page body already leads
+              with "Hello, <name>", and keeping it here is what used to squeeze
+              the actions off the right edge. */}
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            <div className="hidden min-w-0 text-right sm:block">
               <p className="truncate text-[0.92rem] font-bold leading-tight text-ss-text sm:text-[1.05rem]">
                 {t(DASHBOARD_COPY.greeting.en, DASHBOARD_COPY.greeting.hi)}{' '}
                 {firstName}
@@ -71,16 +84,16 @@ export default function PortalHeader({
 
             {/* Language toggle — the portal's own, so it stays in the light layer. */}
             <div
-              className="inline-flex items-center rounded-full border border-ss-line bg-ss-light p-0.5 text-[0.7rem] font-semibold"
+              className="inline-flex shrink-0 items-center rounded-full border border-ss-line bg-ss-light p-0.5 text-[0.7rem] font-semibold"
               role="group"
               aria-label="Language / भाषा"
             >
-              <Globe className="mx-1.5 h-3.5 w-3.5 text-ss-muted" aria-hidden="true" />
+              <Globe className="mx-1.5 hidden h-3.5 w-3.5 text-ss-muted sm:block" aria-hidden="true" />
               <button
                 type="button"
                 onClick={() => setLang('en')}
                 aria-pressed={lang === 'en'}
-                className={`rounded-full px-2.5 py-1 transition-colors ${
+                className={`rounded-full px-2 py-1 transition-colors sm:px-2.5 ${
                   lang === 'en'
                     ? 'bg-ss-blue text-white'
                     : 'text-ss-muted hover:text-ss-text'
@@ -93,27 +106,33 @@ export default function PortalHeader({
                 onClick={() => setLang('hi')}
                 aria-pressed={lang === 'hi'}
                 style={{ fontFamily: 'var(--ss-deva)' }}
-                className={`rounded-full px-2.5 py-1 transition-colors ${
+                className={`rounded-full px-2 py-1 transition-colors sm:px-2.5 ${
                   lang === 'hi'
                     ? 'bg-ss-blue text-white'
                     : 'text-ss-muted hover:text-ss-text'
                 }`}
               >
-                हिंदी
+                {/* Same short label the marketing toggle uses below `sm`, so the
+                    two headers read identically on a phone. */}
+                <span className="sm:hidden">हि</span>
+                <span className="hidden sm:inline">हिंदी</span>
               </button>
             </div>
 
             {/* Logout — a real form so the server action runs with the session. */}
-            <form action={portalSignOutAction}>
+            <form action={portalSignOutAction} className="shrink-0">
               <button
                 type="submit"
-                className="ss-tap inline-flex items-center gap-1.5 rounded-full border border-ss-line bg-white px-3 py-2 text-[0.78rem] font-semibold text-ss-text transition-colors hover:border-ss-orange hover:text-ss-orange-2 sm:px-4"
+                className="ss-tap inline-flex items-center gap-1.5 rounded-full border border-ss-line bg-white px-2.5 py-2 text-[0.78rem] font-semibold text-ss-text transition-colors hover:border-ss-orange hover:text-ss-orange-2 sm:px-4"
               >
-                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                {/* The word only above `sm`; on a phone the icon carries it and
+                    the label stays available to a screen reader. (Both spans
+                    used to render the same text, so the label never hid.) */}
                 <span className="hidden sm:inline">
                   {t(DASHBOARD_COPY.logout.en, DASHBOARD_COPY.logout.hi)}
                 </span>
-                <span className="sm:hidden">
+                <span className="sr-only sm:hidden">
                   {t(DASHBOARD_COPY.logout.en, DASHBOARD_COPY.logout.hi)}
                 </span>
               </button>
