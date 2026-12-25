@@ -72,10 +72,12 @@ export default async function AdminOverviewPage() {
     }
   }
 
+  // Every tile links to the surface that shows the rows behind the count, so the
+  // cockpit is a launcher rather than a dead dashboard.
   const directoryTiles = [
-    { label: 'Directory suppliers', value: suppliers.length, source: 'suppliers' },
-    { label: 'Brand references', value: brands.length, source: 'brands' },
-    { label: 'Community groups', value: groups.length, source: 'community_groups' },
+    { label: 'Directory suppliers', value: suppliers.length, source: 'suppliers', href: '/suppliers' },
+    { label: 'Brand references', value: brands.length, source: 'brands', href: '/brands' },
+    { label: 'Community groups', value: groups.length, source: 'community_groups', href: '/community' },
   ];
 
   return (
@@ -94,33 +96,52 @@ export default async function AdminOverviewPage() {
         {/* Counted, read-scoped tiles */}
         <div className="grid gap-4 sm:grid-cols-3">
           {directoryTiles.map((tile) => (
-            <div key={tile.label} className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
-              <p className="font-mono text-xs uppercase text-slate-400">{tile.label}</p>
+            <Link
+              key={tile.label}
+              href={tile.href}
+              className="group rounded-2xl border border-slate-800 bg-slate-900 p-5 transition-colors hover:border-slate-600 hover:bg-slate-900/70"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <p className="font-mono text-xs uppercase text-slate-400">{tile.label}</p>
+                <ArrowRight className="h-4 w-4 shrink-0 text-slate-600 group-hover:text-slate-200" />
+              </div>
               <p className="mt-2 text-3xl font-extrabold text-blue-400">{tile.value}</p>
               <p className="mt-1 text-[10px] text-slate-500">
                 counted from <span className="font-mono">{tile.source}</span>
               </p>
-            </div>
+            </Link>
           ))}
         </div>
 
         {/* Cross-tenant counts — staff session only */}
         {staffSession ? (
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
-              <p className="font-mono text-xs uppercase text-slate-400">Buyer inquiries (all tenants)</p>
+            <Link
+              href="/trade-desk"
+              className="group rounded-2xl border border-slate-800 bg-slate-900 p-5 transition-colors hover:border-slate-600 hover:bg-slate-900/70"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <p className="font-mono text-xs uppercase text-slate-400">Buyer inquiries (all tenants)</p>
+                <ArrowRight className="h-4 w-4 shrink-0 text-slate-600 group-hover:text-slate-200" />
+              </div>
               <p className="mt-2 text-3xl font-extrabold text-amber-400">{inquiryCount ?? '—'}</p>
               <p className="mt-1 text-[10px] text-slate-500">
-                counted from <span className="font-mono">rfq_inquiries</span>
+                counted from <span className="font-mono">rfq_inquiries</span> · open the Trade Desk RFQ inbox
               </p>
-            </div>
-            <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
-              <p className="font-mono text-xs uppercase text-slate-400">Items awaiting moderation</p>
+            </Link>
+            <Link
+              href="/admin/moderation"
+              className="group rounded-2xl border border-slate-800 bg-slate-900 p-5 transition-colors hover:border-slate-600 hover:bg-slate-900/70"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <p className="font-mono text-xs uppercase text-slate-400">Items awaiting moderation</p>
+                <ArrowRight className="h-4 w-4 shrink-0 text-slate-600 group-hover:text-slate-200" />
+              </div>
               <p className="mt-2 text-3xl font-extrabold text-emerald-400">{moderationCount ?? '—'}</p>
               <p className="mt-1 text-[10px] text-slate-500">
                 complaints + reports + claims + community items, counted from the moderation queues
               </p>
-            </div>
+            </Link>
           </div>
         ) : (
           <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
@@ -192,8 +213,19 @@ export default async function AdminOverviewPage() {
               , counted above. There is no separate claims desk.
             </li>
             <li>
-              <span className="font-semibold text-slate-300">Tasks &amp; analytics</span> — planned slots, visible in
-              the console navigation and marked <span className="font-mono">Planned</span>.
+              <span className="font-semibold text-slate-300">Tasks &amp; analytics</span> — planned slots, kept
+              out of the main navigation until they hold a real workflow. The pages exist at{' '}
+              <Link href="/admin/tasks" className="text-blue-300 hover:underline">
+                Tasks &amp; follow-ups
+              </Link>{' '}
+              and{' '}
+              <Link href="/admin/analytics" className="text-blue-300 hover:underline">
+                Database analytics
+              </Link>{' '}
+              and say plainly that nothing is computed yet.
+              <span className="ml-2 inline-block rounded-md border border-slate-700 px-1.5 py-0.5 align-middle text-[9px] font-semibold uppercase tracking-wide text-slate-400">
+                Planned
+              </span>
             </li>
           </ul>
         </div>

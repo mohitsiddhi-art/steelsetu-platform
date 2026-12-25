@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 import {
   Database,
+  Inbox,
   ListTodo,
   ScrollText,
   Shield,
@@ -27,6 +28,7 @@ import { adminNavFor, type AdminNavIcon, type AdminRoleName } from '@/lib/adminN
 
 const ICONS: Record<AdminNavIcon, typeof Shield> = {
   shield: Shield,
+  desk: Inbox,
   scroll: ScrollText,
   moderation: ShieldAlert,
   tasks: ListTodo,
@@ -60,7 +62,9 @@ export default function AdminShell({
           <p className="px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
             {role === 'admin' ? 'Admin console' : 'Staff console'}
           </p>
-          <ul className="mt-2 flex flex-wrap gap-2 lg:flex-col lg:gap-1">
+          {/* Mobile: one horizontally-scrollable row (no wrapping pills).
+              lg: the vertical sidebar. */}
+          <ul className="mt-2 -mx-1 flex gap-2 overflow-x-auto px-1 pb-1 lg:mx-0 lg:flex-col lg:gap-1 lg:overflow-visible lg:px-0 lg:pb-0">
             {items.map((item) => {
               const Icon = ICONS[item.icon];
               const active = pathname === item.href;
@@ -87,7 +91,7 @@ export default function AdminShell({
                   <Link
                     href={item.href}
                     aria-current={active ? 'page' : undefined}
-                    className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+                    className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border px-3 py-2 text-xs font-semibold transition-colors lg:w-full ${
                       active
                         ? 'border-ss-orange/60 bg-ss-orange/15 text-white'
                         : 'border-slate-800 bg-slate-900/60 text-slate-300 hover:border-slate-700 hover:text-white'
@@ -100,9 +104,6 @@ export default function AdminShell({
               );
             })}
           </ul>
-          <p className="mt-3 px-1 text-[10px] leading-relaxed text-slate-500">
-            Planned entries are placeholders — they hold no workflow and show no figures.
-          </p>
         </nav>
 
         <div className="min-w-0 flex-1 space-y-6">

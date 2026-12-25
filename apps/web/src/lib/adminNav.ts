@@ -13,7 +13,7 @@
 
 export type AdminRoleName = 'admin' | 'staff';
 
-export type AdminNavIcon = 'shield' | 'scroll' | 'moderation' | 'tasks' | 'analytics' | 'staff';
+export type AdminNavIcon = 'shield' | 'desk' | 'scroll' | 'moderation' | 'tasks' | 'analytics' | 'staff';
 
 export interface AdminNavItem {
   href: string;
@@ -36,11 +36,11 @@ export const ADMIN_NAV: AdminNavItem[] = [
     enabled: true,
   },
   {
-    href: '/admin/erp-audit',
-    label: 'ERP audit',
-    description: 'Who changed what, across the ledger and stock trails.',
-    icon: 'scroll',
-    roles: ['admin'],
+    href: '/trade-desk',
+    label: 'Trade Desk',
+    description: 'The RFQ inbox, quotes and order desk.',
+    icon: 'desk',
+    roles: ['admin', 'staff'],
     enabled: true,
   },
   {
@@ -51,6 +51,30 @@ export const ADMIN_NAV: AdminNavItem[] = [
     roles: ['admin'],
     enabled: true,
   },
+  {
+    href: '/admin/erp-audit',
+    label: 'ERP Audit',
+    description: 'Who changed what, across the ledger and stock trails.',
+    icon: 'scroll',
+    roles: ['admin'],
+    enabled: true,
+  },
+  {
+    href: '/staff',
+    label: 'Staff Access',
+    description: 'Grant or revoke console access.',
+    icon: 'staff',
+    roles: ['admin', 'staff'],
+    enabled: true,
+  },
+];
+
+/**
+ * The two planned slots. They are deliberately NOT in `ADMIN_NAV`: a wrapped
+ * "Planned" pill in the primary nav reads like a broken link. The pages still
+ * exist and are linked from the Cockpit's "Planned" note instead.
+ */
+export const PLANNED_SLOTS: AdminNavItem[] = [
   {
     href: '/admin/tasks',
     label: 'Tasks & follow-ups',
@@ -66,14 +90,6 @@ export const ADMIN_NAV: AdminNavItem[] = [
     icon: 'analytics',
     roles: ['admin'],
     enabled: false,
-  },
-  {
-    href: '/staff',
-    label: 'Staff permissions',
-    description: 'Grant or revoke console access.',
-    icon: 'staff',
-    roles: ['admin', 'staff'],
-    enabled: true,
   },
 ];
 

@@ -87,7 +87,11 @@ export default function StaffPermissionsClient() {
               <tr>
                 <td colSpan={3} className="px-6 py-8 text-center text-slate-500">
                   <Users className="mx-auto mb-2 h-5 w-5 text-slate-600" />
-                  No members yet. Your tenant is created automatically on first use of the trade desk.
+                  <span className="font-semibold text-slate-400">No members to show.</span> A tenant is
+                  created the first time a <span className="text-slate-300">merchant</span> account opens the
+                  trade desk, with that account as its owner. A <span className="text-slate-300">staff</span>{' '}
+                  console session never creates one — the ERP service refuses to mint a tenant for a staff
+                  login — so a staff visit always shows an empty team here.
                 </td>
               </tr>
             ) : (

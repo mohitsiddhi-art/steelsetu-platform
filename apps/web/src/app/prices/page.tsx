@@ -1,11 +1,12 @@
 import type { Metadata } from 'next';
+import { connection } from 'next/server';
 import { Suspense } from 'react';
 import MarketingHeader from '@/components/layout/MarketingHeader';
 import SiteFooter from '@/components/layout/SiteFooter';
 import Reveal from '@/components/marketing/Reveal';
 import { getMarketRates } from '@/services/platformService';
 import { formatInr } from '@/lib/format';
-import { Activity } from 'lucide-react';
+import { Activity, AlertTriangle } from 'lucide-react';
 import Link from 'next/link';
 
 /**
@@ -17,6 +18,9 @@ import Link from 'next/link';
  * indicative-reference copy and the Trade Desk / WhatsApp rate-lock paths are
  * unchanged.
  */
+/** The staleness banner reads the clock, so the render must be request-time. */
+export const instant = false;
+
 export const metadata: Metadata = {
   title: 'Indicative Steel Market Rates & Burrabazar Benchmarks',
   description:
@@ -44,6 +48,13 @@ async function RatesMonitor() {
         timeZone: 'Asia/Kolkata',
       })
     : undefined;
+  // How stale the newest stored rate is. Shown only past a week — inside a week
+  // the "Benchmark" disclaimer already covers it, and a banner on every visit
+  // would just be noise.
+  const staleDays =
+    latest === undefined
+      ? null
+      : Math.floor((Date.now() - new Date(latest).getTime()) / 86_400_000);
 
   return (
     <div className="space-y-6">
@@ -58,6 +69,27 @@ async function RatesMonitor() {
             </>
           )}
         </p>
+      )}
+      {staleDays !== null && staleDays > 7 && (
+        <div className="flex flex-col gap-3 rounded-xl border border-amber-800/60 bg-amber-950/40 p-3 text-[11px] leading-relaxed text-amber-200 sm:flex-row sm:items-center sm:justify-between">
+          <span className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
+            <span>
+              These benchmarks were last updated{' '}
+              <span className="font-semibold text-amber-100">{updatedLabel}</span> — {staleDays} days ago.
+              Steel rates move, so treat them as a starting point and confirm the current rate before you
+              quote.
+            </span>
+          </span>
+          <a
+            href="https://wa.me/919883051500?text=Hello%20Singhi%20Trade%20Desk,%20please%20confirm%20today's%20rate%20from%20the%20prices%20page."
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-amber-600/90 px-3 py-1.5 font-semibold text-white transition-colors hover:bg-amber-500"
+          >
+            Confirm today&apos;s rate
+          </a>
+        </div>
       )}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {rates.map((rate, idx) => {
