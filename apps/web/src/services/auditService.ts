@@ -51,9 +51,6 @@ import {
 /** Rows read per trail. Enough for a real investigation, bounded for a page. */
 export const AUDIT_WINDOW = 300;
 
-/** Vouchers re-fetched when the window may have cut them. Bounded on purpose. */
-const MAX_BOUNDARY_VOUCHERS = 8;
-
 export interface StaffAuditSnapshot {
   staff: { id: string; email: string | null };
   window: number;
@@ -116,12 +113,39 @@ export interface StaffAuditSnapshot {
     hasMore: boolean;
   };
   /**
-   * True when every ERP tenant table came back empty. With a staff session that
-   * means either the platform genuinely has no ERP activity yet, or migration
-   * `021` (staff cross-tenant read) is not applied — the two are
-   * indistinguishable from PostgREST, so the UI says both rather than guess.
+   * One row per tenant from `staff_erp_integrity()` (migration 038) — the desk's
+   * **only** ERP view now. Migration 038 dropped the raw staff read policies on
+   * the ERP tables, so there are no ERP rows to page through; these are counts,
+   * and they are counts of the whole table rather than of a window.
+   */
+  erpIntegrity: ErpIntegrityRow[];
+  /** False when the aggregate read failed — reported, never swallowed. */
+  erpIntegrityAvailable: boolean;
+  /**
+   * Integrity signals summed across tenants: negative stock, ledger rows with
+   * no document behind them, and non-draft documents with no status event.
+   */
+  erpAggregateFindings: number;
+  /**
+   * True when the aggregate returned no tenants at all. This replaces the old
+   * "ERP trail came back empty" flag, whose stated cause — migration `021` not
+   * being applied — can no longer happen.
    */
   erpTrailEmpty: boolean;
+}
+
+/** One tenant's row from `staff_erp_integrity()` — counts only, by design. */
+export interface ErpIntegrityRow {
+  merchantId: string;
+  ledgerEntries: number;
+  stockItems: number;
+  stockMovements: number;
+  documents: number;
+  documentStatusEvents: number;
+  negativeStockItems: number;
+  ledgerRowsWithoutDocument: number;
+  documentsWithoutStatusEvent: number;
+  latestActivityAt: string | null;
 }
 
 interface Result<T> {
@@ -144,29 +168,23 @@ async function readWindow<T>(
   return { rows, truncated: rows.length >= limit, error: false };
 }
 
-/** A ledger row needs a stable voucher key even when `voucher_ref` is missing. */
-const ledgerRow = (r: Record<string, unknown>): LedgerEntryRow => {
-  const id = String(r.id);
-  const ref = (r.voucher_ref as string | null) ?? null;
-  return {
-    id,
-    merchant_id: String(r.merchant_id),
-    entry_date: String(r.entry_date ?? ''),
-    account_type: String(r.account_type ?? ''),
-    party_id: (r.party_id as string | null) ?? null,
-    party_name: (r.party_name as string | null) ?? null,
-    voucher_type: String(r.voucher_type ?? ''),
-    // A null ref must not be grouped with other null refs — that would invent an
-    // imbalance across unrelated rows, so each ref-less row stands alone.
-    voucher_ref: ref && ref.trim() !== '' ? ref : `#${id.slice(0, 10)}`,
-    document_id: (r.document_id as string | null) ?? null,
-    narration: (r.narration as string | null) ?? null,
-    debit_inr: Number(r.debit_inr ?? 0),
-    credit_inr: Number(r.credit_inr ?? 0),
-    created_by: (r.created_by as string | null) ?? null,
-    created_at: String(r.created_at ?? ''),
-  };
-};
+/**
+ * The aggregate row mapper. Migration 038 removed the raw staff reads on the ERP
+ * tables, so nothing here maps a ledger/stock row any more — the desk reads
+ * counts through `staff_erp_integrity()` and this is the only shape it gets.
+ */
+const erpIntegrityRow = (r: Record<string, unknown>): ErpIntegrityRow => ({
+  merchantId: String(r.merchant_id ?? ''),
+  ledgerEntries: Number(r.ledger_entries ?? 0),
+  stockItems: Number(r.stock_items ?? 0),
+  stockMovements: Number(r.stock_movements ?? 0),
+  documents: Number(r.documents ?? 0),
+  documentStatusEvents: Number(r.document_status_events ?? 0),
+  negativeStockItems: Number(r.negative_stock_items ?? 0),
+  ledgerRowsWithoutDocument: Number(r.ledger_rows_without_document ?? 0),
+  documentsWithoutStatusEvent: Number(r.documents_without_status_event ?? 0),
+  latestActivityAt: (r.latest_activity_at as string | null) ?? null,
+});
 
 /**
  * Apply the paging cursor to a PostgREST builder.
@@ -192,32 +210,13 @@ export async function getStaffAuditSnapshot(
 
   // Bounded, newest-first reads, issued together. When a cursor is given, only
   // rows older than it are read — that is the whole paging mechanism.
-  const [ledgerRes, movementRes, docEventRes, docRes, orderRes, orderEventRes, itemRes, merchantRes, moderationRes, recomputeRes] =
+  // The ERP tables are no longer read row-wise: migration 038 made each tenant's
+  // ledger, stock, movements, documents and status events private to that tenant,
+  // and the desk's whole ERP view is now one aggregate call per page load. The
+  // public trails (orders, order status, moderation, tenants, recompute runs)
+  // keep their own staff policies and are still read as rows.
+  const [orderRes, orderEventRes, merchantRes, moderationRes, recomputeRes, erpRes] =
     await Promise.all([
-      readWindow<Record<string, unknown>>(
-        withBefore(
-          supabase.from('ledger_entries').select('*').order('created_at', { ascending: false }).limit(AUDIT_WINDOW),
-          before
-        )
-      ),
-      readWindow<StockMovementLite>(
-        withBefore(
-          supabase.from('stock_movements').select('*').order('created_at', { ascending: false }).limit(AUDIT_WINDOW),
-          before
-        )
-      ),
-      readWindow<DocumentStatusEventRow>(
-        withBefore(
-          supabase.from('erp_document_status_events').select('*').order('created_at', { ascending: false }).limit(AUDIT_WINDOW),
-          before
-        )
-      ),
-      readWindow<ErpDocumentLite>(
-        withBefore(
-          supabase.from('erp_documents').select('*').order('created_at', { ascending: false }).limit(AUDIT_WINDOW),
-          before
-        )
-      ),
       readWindow<OrderLite>(
         withBefore(supabase.from('orders').select('*').order('created_at', { ascending: false }).limit(AUDIT_WINDOW), before)
       ),
@@ -227,9 +226,8 @@ export async function getStaffAuditSnapshot(
           before
         )
       ),
-      // Reference data, not a trail: items and tenants are read whole, because a
-      // paged window should still be able to name the thing a row refers to.
-      readWindow<StockItemLite>(supabase.from('stock_items').select('*').limit(AUDIT_WINDOW)),
+      // Reference data, not a trail: tenants are read whole, because a paged
+      // window should still be able to name the thing a row refers to.
       readWindow<MerchantLite>(supabase.from('merchants').select('id, legal_name').limit(AUDIT_WINDOW)),
       // Migration 023's log. Absent until it is applied, which is not an error:
       // the result is only ever reported as `moderationLogAvailable: false`.
@@ -245,66 +243,43 @@ export async function getStaffAuditSnapshot(
       readWindow<RecomputeRunRow>(
         supabase.from('trust_recompute_runs').select('*').order('started_at', { ascending: false }).limit(AUDIT_WINDOW)
       ),
+      // THE ERP VIEW (migration 038): per-tenant counts and integrity signals,
+      // and nothing else. A failure here is reported through
+      // `erpIntegrityAvailable`, never dressed up as an empty-but-clean desk.
+      readWindow<Record<string, unknown>>(supabase.rpc('staff_erp_integrity'), AUDIT_WINDOW),
     ]);
 
-  let ledger = ledgerRes.rows.map(ledgerRow);
+  // The ERP trails are deliberately not read row-wise any more (migration 038).
+  // They stay declared so the checks below keep their explicit types and simply
+  // report on nothing, instead of silently changing shape.
+  const ledger: LedgerEntryRow[] = [];
+  const stockMovements: StockMovementLite[] = [];
+  const stockItems: StockItemLite[] = [];
+  const documentStatusEvents: DocumentStatusEventRow[] = [];
+  const documents: ErpDocumentLite[] = [];
 
-  /**
-   * Window safety for the ledger. A voucher is judged only when it is whole; a
-   * voucher cut by the window would otherwise be reported unbalanced, which is a
-   * false alarm on sound books. Voucher rows are written together, so the ones
-   * at risk are those sharing the oldest timestamp in view — plus any voucher
-   * showing a single row here. Both are re-fetched in full (bounded), and any
-   * that still cannot be completed is marked partial and deliberately not
-   * judged.
-   */
+  /* The window-boundary voucher re-read that used to live here is gone with the
+     raw reads: with no ledger rows in view there is no voucher to complete, and
+     nothing can be wrongly blamed for being cut. */
   const partialVouchers = new Set<string>();
-  if (ledgerRes.truncated && ledger.length > 0) {
-    const boundaryAt = ledger.reduce(
-      (oldest, r) => (r.created_at < oldest ? r.created_at : oldest),
-      ledger[0].created_at
-    );
 
-    const byVoucher = new Map<string, LedgerEntryRow[]>();
-    for (const r of ledger) {
-      const key = voucherKey(r.merchant_id, r.voucher_ref);
-      byVoucher.set(key, [...(byVoucher.get(key) ?? []), r]);
-    }
+  const erpIntegrity = erpRes.rows.map(erpIntegrityRow);
+  const erpAggregateFindings = erpIntegrity.reduce(
+    (sum, r) => sum + r.negativeStockItems + r.ledgerRowsWithoutDocument + r.documentsWithoutStatusEvent,
+    0
+  );
+  /** Whole-table counts, summed across tenants — not a window. */
+  const erpTotals = erpIntegrity.reduce(
+    (a, r) => ({
+      ledgerEntries: a.ledgerEntries + r.ledgerEntries,
+      stockItems: a.stockItems + r.stockItems,
+      stockMovements: a.stockMovements + r.stockMovements,
+      documents: a.documents + r.documents,
+      documentStatusEvents: a.documentStatusEvents + r.documentStatusEvents,
+    }),
+    { ledgerEntries: 0, stockItems: 0, stockMovements: 0, documents: 0, documentStatusEvents: 0 }
+  );
 
-    const suspects = [...byVoucher.entries()]
-      .filter(([, rows]) => rows.some((r) => r.created_at === boundaryAt) || rows.length === 1)
-      .slice(0, MAX_BOUNDARY_VOUCHERS);
-
-    for (const [key, rows] of suspects) {
-      const first = rows[0];
-      // A ref-less row has no voucher to complete (and no real ref to query).
-      if (first.voucher_ref.startsWith('#')) continue;
-
-      const complete = await readWindow<Record<string, unknown>>(
-        supabase
-          .from('ledger_entries')
-          .select('*')
-          .eq('merchant_id', first.merchant_id)
-          .eq('voucher_ref', first.voucher_ref)
-          .limit(500),
-        500
-      );
-
-      if (complete.error) {
-        partialVouchers.add(key);
-        continue;
-      }
-      // Swap this voucher's windowed rows for the complete set — concatenating
-      // without removing the originals would double-count the voucher.
-      ledger = ledger.filter((r) => voucherKey(r.merchant_id, r.voucher_ref) !== key);
-      ledger = ledger.concat(complete.rows.map(ledgerRow));
-    }
-  }
-
-  const stockMovements = movementRes.rows;
-  const stockItems = itemRes.rows;
-  const documentStatusEvents = docEventRes.rows;
-  const documents = docRes.rows;
   const orderStatusEvents = orderEventRes.rows;
   const orders = orderRes.rows;
   const merchants = merchantRes.rows;
@@ -314,9 +289,9 @@ export async function getStaffAuditSnapshot(
     stockItems,
     stockMovements,
     partialVouchers,
-    // The item-vs-trail comparison needs an item's whole history; with a cut
-    // window it would compare a stale balance, so it is skipped instead.
-    checkItemQuantity: !movementRes.truncated,
+    // Nothing to compare: no ERP rows are readable any more, so this runs over
+    // empty trails and finds nothing. The aggregate panel carries the ERP check.
+    checkItemQuantity: true,
   });
 
   // M4-A: the same rows, folded per tenant. It takes the *same* partial-voucher
@@ -330,7 +305,7 @@ export async function getStaffAuditSnapshot(
     documentStatusEvents,
     merchants,
     partialVouchers,
-    checkItemQuantity: !movementRes.truncated,
+    checkItemQuantity: true,
   });
 
   const events = buildAuditEvents({
@@ -346,12 +321,13 @@ export async function getStaffAuditSnapshot(
   });
 
   const counts = {
-    ledgerEntries: ledger.length,
-    stockMovements: stockMovements.length,
-    documentEvents: documentStatusEvents.length,
+    // ERP figures come from the aggregate (whole tables). The rest are rows in view.
+    ledgerEntries: erpTotals.ledgerEntries,
+    stockMovements: erpTotals.stockMovements,
+    documentEvents: erpTotals.documentStatusEvents,
     orderEvents: orderStatusEvents.length,
     orders: orders.length,
-    stockItems: stockItems.length,
+    stockItems: erpTotals.stockItems,
     moderationActions: moderationRes.rows.length,
     recomputeRuns: recomputeRes.rows.length,
   };
@@ -367,9 +343,6 @@ export async function getStaffAuditSnapshot(
   /* Paging: the oldest row in view is where the next "load older" starts, and a
      window that hit its limit is what tells the desk an older slice exists. */
   const oldest = [
-    ...ledger.map((r) => r.created_at),
-    ...stockMovements.map((r) => r.created_at),
-    ...documentStatusEvents.map((e) => e.created_at),
     ...orders.map((o) => o.created_at),
     ...orderStatusEvents.map((e) => e.created_at),
     ...moderationRes.rows.map((e) => e.created_at),
@@ -377,21 +350,18 @@ export async function getStaffAuditSnapshot(
     .filter(Boolean)
     .reduce<string | null>((min, at) => (min === null || at < min ? at : min), null);
 
-  const hasMore =
-    ledgerRes.truncated ||
-    movementRes.truncated ||
-    docEventRes.truncated ||
-    orderRes.truncated ||
-    orderEventRes.truncated ||
-    moderationRes.truncated;
+  // Only the readable trails can be paged now.
+  const hasMore = orderRes.truncated || orderEventRes.truncated || moderationRes.truncated;
 
   return {
     staff: { id: staff.id, email: staff.email },
     window: AUDIT_WINDOW,
+    // The ERP trails are not windowed any more — the aggregate counts whole
+    // tables — so only the order trail can be cut.
     truncated: {
-      ledger: ledgerRes.truncated,
-      movements: movementRes.truncated,
-      documentEvents: docEventRes.truncated,
+      ledger: false,
+      movements: false,
+      documentEvents: false,
       orderEvents: orderEventRes.truncated,
     },
     events,
@@ -409,15 +379,10 @@ export async function getStaffAuditSnapshot(
     recomputeRunTotals: recomputeRunTotals(recomputeRes.rows),
     recomputeLogAvailable: !recomputeRes.error,
     cursor: { before: before ?? null, oldest, hasMore },
-    readError:
-      ledgerRes.error ||
-      movementRes.error ||
-      docEventRes.error ||
-      docRes.error ||
-      orderRes.error ||
-      orderEventRes.error ||
-      itemRes.error ||
-      merchantRes.error,
-    erpTrailEmpty: counts.ledgerEntries === 0 && counts.stockMovements === 0 && counts.documentEvents === 0,
+    erpIntegrity,
+    erpIntegrityAvailable: !erpRes.error,
+    erpAggregateFindings,
+    readError: orderRes.error || orderEventRes.error || merchantRes.error || erpRes.error,
+    erpTrailEmpty: erpIntegrity.length === 0,
   };
 }

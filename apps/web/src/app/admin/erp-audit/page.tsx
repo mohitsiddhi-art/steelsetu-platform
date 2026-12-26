@@ -101,7 +101,12 @@ export default async function ErpAuditPage({
     );
   }
 
-  const findings = snapshot.integrity.ledger.issues.length + snapshot.integrity.stock.issues.length;
+  // Row-level findings over the readable (order/moderation) trails, plus the
+  // aggregate ERP signals — the ERP rows themselves are tenant-private now.
+  const findings =
+    snapshot.integrity.ledger.issues.length +
+    snapshot.integrity.stock.issues.length +
+    snapshot.erpAggregateFindings;
 
   return (
     <div className="min-h-screen bg-slate-950 text-white flex flex-col">

@@ -1058,6 +1058,26 @@ export interface Database {
         Args: { p_token: string; p_note?: string | null };
         Returns: Json;
       };
+      /**
+       * Aggregate-only staff integrity view (SECURITY DEFINER, migration 038).
+       * Replaces the raw staff cross-tenant reads on the ERP tables. Returns
+       * counts per tenant; it cannot project a party name, amount or GSTIN.
+       */
+      staff_erp_integrity: {
+        Args: Record<string, never>;
+        Returns: {
+          merchant_id: string;
+          ledger_entries: number;
+          stock_items: number;
+          stock_movements: number;
+          documents: number;
+          document_status_events: number;
+          negative_stock_items: number;
+          ledger_rows_without_document: number;
+          documents_without_status_event: number;
+          latest_activity_at: string | null;
+        }[];
+      };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;

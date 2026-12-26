@@ -143,7 +143,7 @@ export default function ErpAuditClient({ snapshot }: { snapshot: StaffAuditSnaps
   };
 
   const { ledger, stock } = snapshot.integrity;
-  const issueCount = ledger.issues.length + stock.issues.length;
+  const issueCount = ledger.issues.length + stock.issues.length + snapshot.erpAggregateFindings;
   const stamp = today();
 
   const csvName = (prefix: string) => auditCsvName(prefix, filters, stamp);
@@ -170,16 +170,18 @@ export default function ErpAuditClient({ snapshot }: { snapshot: StaffAuditSnaps
           edit.
         </p>
         <p className="mt-1.5">
-          Integrity is judged over the newest <span className="font-mono">{snapshot.window}</span> rows of each trail, with
-          a voucher cut by the window re-read in full rather than blamed.
-          {snapshot.truncated.ledger || snapshot.truncated.movements ? (
-            <span className="text-amber-300">
-              {' '}
-              This read hit the window{snapshot.truncated.ledger ? ' on the ledger' : ''}
-              {snapshot.truncated.movements ? ' on stock movements' : ''} — older faults are not in view.
-            </span>
+          <span className="text-slate-300">Where the ERP ends and this desk begins:</span> migration{' '}
+          <span className="font-mono">038</span> made every tenant&apos;s ledger, stock, movements and documents private to
+          that tenant, so this desk reads <span className="text-slate-300">no ERP rows at all</span>. It reads counts
+          through <span className="font-mono">staff_erp_integrity()</span> — see the ERP integrity panel — while the
+          row-level trail below is the order and moderation trail, which still carries staff-read policies.
+        </p>
+        <p className="mt-1.5">
+          The order trail is judged over the newest <span className="font-mono">{snapshot.window}</span> rows.
+          {snapshot.truncated.orderEvents ? (
+            <span className="text-amber-300"> This read hit the window — older rows are not in view.</span>
           ) : (
-            <span className="text-emerald-400"> Both trails were read whole.</span>
+            <span className="text-emerald-400"> It was read whole.</span>
           )}
         </p>
         {/* Paging: the window is a slice, not the whole history, and the desk
@@ -237,19 +239,20 @@ export default function ErpAuditClient({ snapshot }: { snapshot: StaffAuditSnaps
             </span>
           </p>
         )}
-        {snapshot.erpTrailEmpty && !snapshot.readError && (
+        {!snapshot.erpIntegrityAvailable && (
           <p className="mt-1.5 flex items-start gap-2 text-amber-300">
             <AlertTriangle size={13} className="mt-0.5 shrink-0" />
             <span>
-              No ERP trail rows came back. With a staff session that means either this platform has no ERP activity yet,
-              or the additive migration <span className="font-mono">021</span> (staff cross-tenant read on{' '}
-              <span className="font-mono">ledger_entries</span>, <span className="font-mono">stock_movements</span>,{' '}
-              <span className="font-mono">erp_document_status_events</span>, <span className="font-mono">erp_documents</span>,{' '}
-              <span className="font-mono">stock_items</span>, <span className="font-mono">merchants</span>) is not applied —
-              those tables are tenant-scoped, so a staff account reads zero rows until it is. PostgREST cannot tell the two
-              apart, so this page does not pretend to. The order trail below works today: it already has staff-read
-              policies.
+              The ERP aggregate (<span className="font-mono">staff_erp_integrity()</span>, migration{' '}
+              <span className="font-mono">038</span>) could not be read. Until it is, this desk has{' '}
+              <span className="text-slate-300">no</span> ERP visibility at all — the raw tables are tenant-private, and
+              that is deliberate, so a failure here means a gap rather than a clean bill of health.
             </span>
+          </p>
+        )}
+        {snapshot.erpIntegrityAvailable && snapshot.erpTrailEmpty && (
+          <p className="mt-1.5 text-slate-400">
+            The aggregate returned no tenants, so there is no ERP data to summarise yet.
           </p>
         )}
       </div>
@@ -329,10 +332,22 @@ export default function ErpAuditClient({ snapshot }: { snapshot: StaffAuditSnaps
                     : `${issueCount} integrity ${issueCount === 1 ? 'finding' : 'findings'}`}
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-slate-300">
-                  {ledger.vouchers} voucher{ledger.vouchers === 1 ? '' : 's'} from {ledger.entries} ledger row
-                  {ledger.entries === 1 ? '' : 's'} (Dr {inr(ledger.debitInr)} / Cr {inr(ledger.creditInr)}), and{' '}
-                  {stock.movements} stock movement{stock.movements === 1 ? '' : 's'} across {stock.items} item
-                  {stock.items === 1 ? '' : 's'}.
+                  {ledger.entries === 0 && stock.movements === 0 ? (
+                    <>
+                      The voucher-level and stock-balance checks had no readable rows to run over — migration{' '}
+                      <span className="font-mono">038</span> keeps the ERP tables private to each tenant. The count{' '}
+                      {issueCount === 1 ? 'above is' : 'above is'} from the aggregate instead:{' '}
+                      {snapshot.erpAggregateFindings} signal{snapshot.erpAggregateFindings === 1 ? '' : 's'} across{' '}
+                      {snapshot.erpIntegrity.length} tenant{snapshot.erpIntegrity.length === 1 ? '' : 's'}.
+                    </>
+                  ) : (
+                    <>
+                      {ledger.vouchers} voucher{ledger.vouchers === 1 ? '' : 's'} from {ledger.entries} ledger row
+                      {ledger.entries === 1 ? '' : 's'} (Dr {inr(ledger.debitInr)} / Cr {inr(ledger.creditInr)}), and{' '}
+                      {stock.movements} stock movement{stock.movements === 1 ? '' : 's'} across {stock.items} item
+                      {stock.items === 1 ? '' : 's'}.
+                    </>
+                  )}
                   {ledger.partialVouchers > 0 && (
                     <span className="text-slate-400">
                       {' '}
@@ -346,6 +361,78 @@ export default function ErpAuditClient({ snapshot }: { snapshot: StaffAuditSnaps
                 </p>
               </div>
             </div>
+          </section>
+
+          {/* ERP integrity — the desk's whole ERP view since migration 038. */}
+          <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+                <ShieldCheck size={15} className="text-ss-orange" /> ERP integrity — per tenant, counts only
+              </h3>
+              <span className="text-[11px] text-slate-500">
+                {snapshot.erpIntegrityAvailable
+                  ? `${snapshot.erpIntegrity.length} tenant${snapshot.erpIntegrity.length === 1 ? '' : 's'}`
+                  : 'not readable'}
+              </span>
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-slate-400">
+              Migration <span className="font-mono">038</span> made each tenant&apos;s ledger, stock, movements and
+              documents private to that tenant, so this desk no longer reads those rows. What it reads is{' '}
+              <span className="font-mono">staff_erp_integrity()</span>: row counts plus three integrity signals per
+              tenant. A count cannot name a party, an amount or a GSTIN — which is the point.
+            </p>
+            {!snapshot.erpIntegrityAvailable ? (
+              <p className="mt-3 flex items-start gap-2 text-xs text-amber-300">
+                <AlertTriangle size={13} className="mt-0.5 shrink-0" />
+                <span>The aggregate could not be read — treat every ERP figure on this page as unknown.</span>
+              </p>
+            ) : snapshot.erpIntegrity.length === 0 ? (
+              <p className="mt-3 text-xs text-slate-400">No tenants exist yet, so there is nothing to aggregate.</p>
+            ) : (
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="text-slate-400">
+                    <tr className="border-b border-slate-800">
+                      <th className="py-2 pr-3 font-semibold">Tenant</th>
+                      <th className="py-2 pr-3 text-right font-semibold">Ledger</th>
+                      <th className="py-2 pr-3 text-right font-semibold">Stock items</th>
+                      <th className="py-2 pr-3 text-right font-semibold">Movements</th>
+                      <th className="py-2 pr-3 text-right font-semibold">Documents</th>
+                      <th className="py-2 pr-3 text-right font-semibold">Status events</th>
+                      <th className="py-2 pr-3 text-right font-semibold">Negative stock</th>
+                      <th className="py-2 pr-3 text-right font-semibold">Ledger w/o doc</th>
+                      <th className="py-2 pr-3 text-right font-semibold">Status gaps</th>
+                      <th className="py-2 font-semibold">Latest activity</th>
+                    </tr>
+                  </thead>
+                  <tbody className="text-slate-300">
+                    {snapshot.erpIntegrity.map((r) => {
+                      const flagged =
+                        r.negativeStockItems + r.ledgerRowsWithoutDocument + r.documentsWithoutStatusEvent;
+                      return (
+                        <tr
+                          key={r.merchantId}
+                          className={`border-b border-slate-800/60 ${flagged > 0 ? 'text-amber-200' : ''}`}
+                        >
+                          <td className="py-2 pr-3 font-mono text-slate-400">{r.merchantId}</td>
+                          <td className="py-2 pr-3 text-right font-mono">{r.ledgerEntries}</td>
+                          <td className="py-2 pr-3 text-right font-mono">{r.stockItems}</td>
+                          <td className="py-2 pr-3 text-right font-mono">{r.stockMovements}</td>
+                          <td className="py-2 pr-3 text-right font-mono">{r.documents}</td>
+                          <td className="py-2 pr-3 text-right font-mono">{r.documentStatusEvents}</td>
+                          <td className="py-2 pr-3 text-right font-mono">{r.negativeStockItems}</td>
+                          <td className="py-2 pr-3 text-right font-mono">{r.ledgerRowsWithoutDocument}</td>
+                          <td className="py-2 pr-3 text-right font-mono">{r.documentsWithoutStatusEvent}</td>
+                          <td className="py-2 font-mono text-slate-400">
+                            {r.latestActivityAt ? String(r.latestActivityAt).slice(0, 19).replace('T', ' ') : '—'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
 
           {/* Ledger */}
@@ -362,8 +449,10 @@ export default function ErpAuditClient({ snapshot }: { snapshot: StaffAuditSnaps
               </button>
             </div>
             {ledger.issues.length === 0 ? (
-              <p className="mt-3 text-xs text-emerald-400">
-                Every voucher in view balances, each row carries exactly one side, and none is empty.
+              <p className="mt-3 text-xs text-slate-400">
+                {ledger.entries === 0
+                  ? 'No ledger rows are readable by this desk (migration 038 keeps them tenant-private), so there is nothing to check voucher by voucher. The ERP integrity panel above carries the check that is possible.'
+                  : 'Every voucher in view balances, each row carries exactly one side, and none is empty.'}
               </p>
             ) : (
               <div className="mt-3 overflow-x-auto">
@@ -411,9 +500,10 @@ export default function ErpAuditClient({ snapshot }: { snapshot: StaffAuditSnaps
               </button>
             </div>
             {stock.issues.length === 0 ? (
-              <p className="mt-3 text-xs text-emerald-400">
-                Every movement in view follows its predecessor, its type matches its sign, and (where the whole trail was
-                read) each item agrees with its own on-hand quantity.
+              <p className={`mt-3 text-xs ${stock.movements === 0 ? 'text-slate-400' : 'text-emerald-400'}`}>
+                {stock.movements === 0
+                  ? 'No stock movements are readable by this desk (migration 038 keeps them tenant-private), so there is nothing to follow. The ERP integrity panel above reports the aggregate stock signals instead.'
+                  : 'Every movement in view follows its predecessor, its type matches its sign, and each item agrees with its own on-hand quantity.'}
               </p>
             ) : (
               <div className="mt-3 overflow-x-auto">
@@ -451,13 +541,15 @@ export default function ErpAuditClient({ snapshot }: { snapshot: StaffAuditSnaps
             <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {(
                 [
-                  ['Ledger rows', snapshot.counts.ledgerEntries, snapshot.truncated.ledger],
-                  ['Stock movements', snapshot.counts.stockMovements, snapshot.truncated.movements],
-                  ['Document status events', snapshot.counts.documentEvents, snapshot.truncated.documentEvents],
+                  // The first three are whole-table counts from the aggregate, not
+                  // windowed rows — the desk cannot read those tables directly.
+                  ['Ledger rows (aggregate)', snapshot.counts.ledgerEntries, false],
+                  ['Stock movements (aggregate)', snapshot.counts.stockMovements, false],
+                  ['Document status events (aggregate)', snapshot.counts.documentEvents, false],
                   ['Order status events', snapshot.counts.orderEvents, snapshot.truncated.orderEvents],
                   ['Moderation actions', snapshot.counts.moderationActions, false],
                   ['Orders', snapshot.counts.orders, false],
-                  ['Stock items', snapshot.counts.stockItems, false],
+                  ['Stock items (aggregate)', snapshot.counts.stockItems, false],
                 ] as const
               ).map(([label, count, cut]) => (
                 <div key={label} className="rounded-xl border border-slate-800 bg-slate-950/40 p-3">
