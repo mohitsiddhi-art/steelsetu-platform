@@ -97,7 +97,9 @@ export default async function BuyerOrdersPage({
                     <h2 className="font-mono text-base font-bold text-ss-text">{order.orderRef}</h2>
                     <p className="mt-1 text-[11px] text-ss-muted">
                       Placed {new Date(order.placedAt).toLocaleDateString('en-IN')}
-                      {order.supplierName ? ` · ${order.supplierName}` : ' · seller assignment pending'}
+                      {/* The mill is deliberately not named to a buyer — the desk
+                          coordinates supply. Say that, rather than a blank. */}
+                      {' · coordinated by the Singhi trade desk'}
                     </p>
                   </div>
                   <span className={`rounded-full border px-3 py-1 text-[11px] font-bold ${statusTone(order.status)}`}>

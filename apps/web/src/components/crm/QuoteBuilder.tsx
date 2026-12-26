@@ -129,8 +129,8 @@ export default function QuoteBuilder({
     const res = await createQuoteAction({
       rfqId: null,
       rfqReference: selectedRfq?.referenceId ?? null,
+      // The mill id is recorded for the desk; the buyer never receives a name.
       supplierId: supplier?.id ?? null,
-      supplierName: supplier?.name ?? null,
       buyerName: selectedRfq?.buyerName ?? null,
       buyerCompany: selectedRfq?.companyName ?? null,
       rateBasis,

@@ -1,3 +1,5 @@
+import Link from 'next/link';
+import { ArrowLeft } from 'lucide-react';
 import Navbar from '@/components/layout/Navbar';
 import TradeDeskCrmClient from '@/components/crm/TradeDeskCrmClient';
 import QuoteBuilder from '@/components/crm/QuoteBuilder';
@@ -74,6 +76,15 @@ export default async function TradeDeskPage() {
               anyone else. Your own merchant ERP — pipeline, khata, documents, stock and settings — is below and is
               scoped to your account alone.
             </p>
+            {/* The other half of the dual-layer clarity: this page is the PRIVATE
+                workspace, so it links back to the marketplace half. */}
+            <Link
+              href="/dashboard"
+              className="ss-tap mt-4 inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-2 text-xs font-bold text-slate-200 transition-colors hover:border-slate-500 hover:text-white"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              Back to your Seller Centre
+            </Link>
           </div>
         )}
       </div>

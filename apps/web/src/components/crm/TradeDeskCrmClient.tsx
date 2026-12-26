@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   AlertTriangle,
   BadgeIndianRupee,
@@ -170,7 +171,15 @@ export default function TradeDeskCrmClient({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [tab, setTab] = useState<TabKey>('pipeline');
+  // Deep links from the portal's private-ERP tiles arrive as `?tab=khata` etc.
+  // Only a value that names a REAL tab is honoured; anything else falls back to
+  // the default, so a hand-typed URL can never leave the desk on a blank tab.
+  const searchParams = useSearchParams();
+  const requestedTab = searchParams?.get('tab') ?? '';
+  const initialTab: TabKey = TABS.some((entry) => entry.key === requestedTab)
+    ? (requestedTab as TabKey)
+    : 'pipeline';
+  const [tab, setTab] = useState<TabKey>(initialTab);
   /** A stock item the low-stock worklist wants turned into a purchase order. */
   const [pendingPo, setPendingPo] = useState<{ item: StockDepthRow; quantity: number } | null>(null);
 

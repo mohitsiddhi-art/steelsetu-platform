@@ -3,29 +3,54 @@
 import Link from 'next/link';
 import {
   ArrowUpRight,
+  BadgeIndianRupee,
+  BarChart3,
+  BookOpen,
   Bookmark,
   ClipboardList,
+  Clock,
+  FileSpreadsheet,
   FileText,
   LifeBuoy,
+  Lock,
   MessageCircle,
+  Package,
   Search,
   Settings,
+  Settings2,
+  ShoppingCart,
+  Store,
   Users,
 } from 'lucide-react';
 import { usePortalLang } from '@/components/portal/PortalLangProvider';
-import { dashboardCards, dashboardHref } from '@/lib/portalCopy';
-import type { DashboardSection } from '@/types/platform';
+import {
+  DASHBOARD_COPY,
+  SELLER_ERP_LINKS,
+  dashboardCards,
+  dashboardHref,
+  erpTabHref,
+} from '@/lib/portalCopy';
+import type { DashboardSection, ErpTabKey } from '@/types/platform';
 
 /**
- * The eight post-login dashboard cards.
+ * The post-login dashboard cards.
  *
- * The spec calls for exactly eight tiles after sign-in, and each one has to
- * be a real destination — a card that goes nowhere is worse than no card at
- * all. The links are derived from the role via `dashboardHref`, so a buyer
- * and a seller never land on each other's workflows.
+ * A buyer sees the single eight-tile grid they always had.
  *
- * The tile count is shown on the card itself, because a card that says
- * "Saved Products" but cannot say how many are saved is only half a card.
+ * A seller sees the same eight, but organised into the platform's **two layers**,
+ * because a seller has two jobs on one account and they must not be confused:
+ *   * **Marketplace — Seller Centre**: how buyers and the desk reach them;
+ *   * **My Business ERP — private workspace**: their own khata/documents/stock,
+ *     which no other tenant and no buyer can see.
+ *
+ * The layer is carried by more than a heading — the two halves use different
+ * accent families (amber/blue vs emerald/slate), the private half sits on a
+ * faint tinted panel, and every private tile carries a `Lock`. A colour change
+ * alone would not survive a monochrome or high-contrast display, so the icon and
+ * the word "Private" carry it too.
+ *
+ * Each tile is a real destination: marketplace tiles go through `dashboardHref`
+ * (role-aware), private tiles deep-link into `/trade-desk?tab=…`.
  */
 
 const SECTION_ICONS: Record<DashboardSection, typeof Bookmark> = {
@@ -38,6 +63,52 @@ const SECTION_ICONS: Record<DashboardSection, typeof Bookmark> = {
   searches: Search,
   settings: Settings,
 };
+
+/** Mirrors the ERP's own `TabKey` list, so every deep-link target has an icon. */
+const ERP_ICONS: Record<ErpTabKey, typeof BookOpen> = {
+  pipeline: ShoppingCart,
+  khata: BookOpen,
+  documents: ClipboardList,
+  stock: Package,
+  registers: BadgeIndianRupee,
+  ageing: Clock,
+  reports: BarChart3,
+  ca_export: FileSpreadsheet,
+  settings: Settings2,
+};
+
+function GroupHeading({
+  id,
+  tone,
+  icon: Icon,
+  title,
+  blurb,
+}: {
+  id: string;
+  tone: 'marketplace' | 'erp';
+  icon: typeof Store;
+  title: string;
+  blurb: string;
+}) {
+  return (
+    <div className="mb-3 flex items-start gap-3">
+      <span
+        className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+          tone === 'erp' ? 'bg-emerald-500/10 text-emerald-700' : 'bg-ss-blue/10 text-ss-blue'
+        }`}
+        aria-hidden="true"
+      >
+        <Icon className="h-4 w-4" />
+      </span>
+      <div className="min-w-0">
+        <h2 id={id} className="text-[0.95rem] font-bold leading-snug text-ss-text">
+          {title}
+        </h2>
+        <p className="mt-0.5 text-[0.78rem] leading-relaxed text-ss-muted">{blurb}</p>
+      </div>
+    </div>
+  );
+}
 
 export default function PortalTileGrid({
   role,
@@ -52,7 +123,7 @@ export default function PortalTileGrid({
   // somebody else's job on a seller's dashboard.
   const cards = dashboardCards(role);
 
-  return (
+  const marketplaceGrid = (
     <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {cards.map((card) => {
         const Icon = SECTION_ICONS[card.key];
@@ -61,10 +132,7 @@ export default function PortalTileGrid({
 
         return (
           <li key={card.key}>
-            <Link
-              href={href}
-              className="ss-card-light group flex h-full flex-col p-5 focus-visible:outline-none"
-            >
+            <Link href={href} className="ss-card-light group flex h-full flex-col p-5 focus-visible:outline-none">
               <div className="flex items-start justify-between gap-3">
                 <span
                   className="inline-flex h-10 w-10 items-center justify-center rounded-xl"
@@ -104,5 +172,78 @@ export default function PortalTileGrid({
         );
       })}
     </ul>
+  );
+
+  // A buyer has one layer, so they keep the flat grid — no regression.
+  if (role !== 'seller') return marketplaceGrid;
+
+  return (
+    <div className="space-y-8">
+      <section aria-labelledby="ss-layer-marketplace">
+        <GroupHeading
+          id="ss-layer-marketplace"
+          tone="marketplace"
+          icon={Store}
+          title={t(DASHBOARD_COPY.sellerCentreHeading.en, DASHBOARD_COPY.sellerCentreHeading.hi)}
+          blurb={t(DASHBOARD_COPY.sellerCentreBlurb.en, DASHBOARD_COPY.sellerCentreBlurb.hi)}
+        />
+        {marketplaceGrid}
+      </section>
+
+      <section aria-labelledby="ss-layer-erp">
+        <div className="rounded-2xl border border-emerald-200/70 bg-emerald-50/40 p-4">
+          <GroupHeading
+            id="ss-layer-erp"
+            tone="erp"
+            icon={Lock}
+            title={t(DASHBOARD_COPY.erpHeading.en, DASHBOARD_COPY.erpHeading.hi)}
+            blurb={t(DASHBOARD_COPY.erpBlurb.en, DASHBOARD_COPY.erpBlurb.hi)}
+          />
+          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {SELLER_ERP_LINKS.map((link) => {
+              const Icon = ERP_ICONS[link.tab];
+              return (
+                <li key={link.tab}>
+                  <Link
+                    href={erpTabHref(link.tab)}
+                    className="ss-card-light group flex h-full flex-col p-5 focus-visible:outline-none"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <span
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl"
+                        style={{ backgroundColor: `${link.accent}14`, color: link.accent }}
+                        aria-hidden="true"
+                      >
+                        <Icon className="h-5 w-5" />
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[0.62rem] font-bold uppercase tracking-wide text-emerald-700">
+                        <Lock className="h-3 w-3" aria-hidden="true" />
+                        {t(DASHBOARD_COPY.erpPrivate.en, DASHBOARD_COPY.erpPrivate.hi)}
+                      </span>
+                    </div>
+
+                    <h3 className="mt-4 text-[0.95rem] font-bold leading-snug text-ss-text">
+                      {t(link.title, link.titleHi)}
+                    </h3>
+
+                    <p className="mt-1.5 flex-1 text-[0.8rem] leading-relaxed text-ss-muted">
+                      {t(link.description, link.descriptionHi)}
+                    </p>
+
+                    <span className="mt-4 inline-flex items-center gap-1 text-[0.76rem] font-bold text-emerald-700 transition-colors group-hover:text-emerald-800">
+                      {t(DASHBOARD_COPY.erpOpen.en, DASHBOARD_COPY.erpOpen.hi)}
+                      <ArrowUpRight
+                        className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                        aria-hidden="true"
+                      />
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      </section>
+    </div>
   );
 }

@@ -204,6 +204,32 @@ export type DashboardSection =
   | 'searches'
   | 'settings';
 
+/** The `/trade-desk` ERP tabs a dashboard tile may deep-link into.
+ *  Mirrors `TabKey` in components/crm/TradeDeskCrmClient.tsx. */
+export type ErpTabKey =
+  | 'pipeline'
+  | 'khata'
+  | 'documents'
+  | 'stock'
+  | 'registers'
+  | 'ageing'
+  | 'reports'
+  | 'ca_export'
+  | 'settings';
+
+/**
+ * A private-workspace tile: unlike a `DashboardCard` it leaves the Seller
+ * Centre entirely and opens the tenant-isolated ERP on one tab.
+ */
+export interface ErpLinkCard {
+  tab: ErpTabKey;
+  title: string;
+  titleHi: string;
+  description: string;
+  descriptionHi: string;
+  accent: string;
+}
+
 /** The eight dashboard cards shown after sign-in. */
 export interface DashboardCard {
   key: DashboardSection;

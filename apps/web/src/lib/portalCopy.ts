@@ -1,4 +1,4 @@
-import type { DashboardCard, DashboardSection } from '@/types/platform';
+import type { DashboardCard, DashboardSection, ErpLinkCard, ErpTabKey } from '@/types/platform';
 
 /**
  * Bilingual copy for the user portal.
@@ -221,6 +221,25 @@ export const DASHBOARD_COPY = {
   },
   logout: { en: 'Logout', hi: 'लॉग आउट' },
   backToSite: { en: 'Back to site', hi: 'साइट पर वापस जाएँ' },
+  /* --- Dual-layer navigation: marketplace vs private ERP (Phase C) ------- */
+  erpLink: { en: 'My Business ERP', hi: 'मेरा बिज़नेस ERP' },
+  erpLinkShort: { en: 'My ERP', hi: 'मेरा ERP' },
+  erpPrivate: { en: 'Private', hi: 'निजी' },
+  erpPrivateCue: {
+    en: 'Private workspace — only your account can see it',
+    hi: 'निजी वर्कस्पेस — केवल आपका खाता इसे देख सकता है',
+  },
+  sellerCentreHeading: { en: 'Marketplace — Seller Centre', hi: 'मार्केटप्लेस — सेलर सेंटर' },
+  sellerCentreBlurb: {
+    en: 'How buyers and the trade desk reach you: matched requirements, your offers, your community and support.',
+    hi: 'खरीदार और ट्रेड डेस्क आपसे कैसे जुड़ते हैं: मैच किए गए अनुरोध, आपके ऑफ़र, समुदाय और सहायता।',
+  },
+  erpHeading: { en: 'My Business ERP — private workspace', hi: 'मेरा बिज़नेस ERP — निजी वर्कस्पेस' },
+  erpBlurb: {
+    en: 'Your own khata, documents, stock and registers. No other tenant and no buyer can see any of it.',
+    hi: 'आपका खुद का खाता, दस्तावेज़, स्टॉक और रजिस्टर। कोई अन्य टेनेंट या खरीदार इसे नहीं देख सकता।',
+  },
+  erpOpen: { en: 'Open in ERP', hi: 'ERP में खोलें' },
   emptyWishlist: {
     en: 'No saved products yet.',
     hi: 'अभी तक कोई उत्पाद सहेजा नहीं गया।',
@@ -514,6 +533,55 @@ export const DASHBOARD_CARDS_SELLER: DashboardCard[] = [
 /** The eight tiles for a role. */
 export function dashboardCards(role: 'buyer' | 'seller'): DashboardCard[] {
   return role === 'seller' ? DASHBOARD_CARDS_SELLER : DASHBOARD_CARDS;
+}
+
+/**
+ * The private-workspace half of a seller's dashboard (Phase C batch 1).
+ *
+ * These deliberately LEAVE the Seller Centre: each opens the tenant-isolated ERP
+ * on the tab it names. The accents are a different family from the marketplace
+ * cards (emerald/teal/slate vs amber/blue) so one page reads as two products,
+ * and a `Lock` on every tile says why. The ERP itself is unchanged — this is
+ * only a doorway.
+ */
+export const SELLER_ERP_LINKS: ErpLinkCard[] = [
+  {
+    tab: 'khata',
+    title: 'Khata (udhaar)',
+    titleHi: 'खाता (उधार)',
+    description: 'Parties, receipts, payments and every balance still owed to you.',
+    descriptionHi: 'पार्टी, रसीद, भुगतान और बाकी सभी उधार।',
+    accent: '#059669',
+  },
+  {
+    tab: 'documents',
+    title: 'Documents',
+    titleHi: 'दस्तावेज़',
+    description: 'Tax invoices, challans, proformas and purchase orders you have issued.',
+    descriptionHi: 'आपके जारी किए टैक्स इनवॉइस, चालान, प्रोफ़ॉर्मा और खरीद ऑर्डर।',
+    accent: '#0D9488',
+  },
+  {
+    tab: 'stock',
+    title: 'Stock',
+    titleHi: 'स्टॉक',
+    description: 'Your own stock items and every movement in and out.',
+    descriptionHi: 'आपके स्टॉक आइटम और हर आवक-जावक।',
+    accent: '#475569',
+  },
+  {
+    tab: 'ca_export',
+    title: 'CA export',
+    titleHi: 'CA एक्सपोर्ट',
+    description: 'The accountant-ready workbook for your own books.',
+    descriptionHi: 'आपकी बही-खाता के लिए अकाउंटेंट-रेडी फ़ाइल।',
+    accent: '#334155',
+  },
+];
+
+/** Deep-link into one ERP tab. Unknown values fall back to the ERP's own default. */
+export function erpTabHref(tab: ErpTabKey): string {
+  return `/trade-desk?tab=${tab}`;
 }
 
 /**

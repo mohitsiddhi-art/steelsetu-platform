@@ -59,7 +59,11 @@ export default async function QuoteTokenPage({
               <h1 className="mt-3 font-mono text-xl font-bold text-white">{quote.quote_ref}</h1>
 
               <dl className="mt-4 grid gap-3 text-xs sm:grid-cols-3">
-                <Field label="Issued by" value={quote.supplier_name ?? 'Singhi Enterprises — Trade Desk'} />
+                {/* The desk is the face of every quote. The mill behind it is
+                    internal: `/api` no longer persists a mill name on a buyer
+                    quote, and this page must not render one even if an older row
+                    carries it. */}
+                <Field label="Issued by" value="Singhi Enterprises — Trade Desk" />
                 <Field label="Prepared for" value={quote.buyer_company || quote.buyer_name || '—'} />
                 <Field label="Rate basis" value={quote.rate_basis === 'ex_mill' ? 'Ex-mill (freight separate)' : 'Delivered'} />
                 {quote.rfq_reference && <Field label="Against RFQ" value={quote.rfq_reference} />}

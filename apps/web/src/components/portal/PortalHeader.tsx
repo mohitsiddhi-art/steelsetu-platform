@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowLeft, Globe, LogOut, UserRound, Building2 } from 'lucide-react';
+import { ArrowLeft, Globe, Lock, LogOut, UserRound } from 'lucide-react';
 import { portalSignOutAction } from '@/app/actions/portalAuth';
 import { usePortalLang } from '@/components/portal/PortalLangProvider';
 import { DASHBOARD_COPY, OVERVIEW_COPY } from '@/lib/portalCopy';
@@ -47,20 +47,35 @@ export default function PortalHeader({
               className="shrink-0 max-sm:hidden"
             />
             <span className="hidden h-6 w-px bg-ss-line sm:block" aria-hidden="true" />
+            {/* Only from `lg`: with the logo and the private-ERP button in the same
+                cluster there is no room for it earlier, and it used to WRAP to
+                three lines instead of yielding (measured 56px tall at ≤768px).
+                `nowrap` keeps it one line wherever it does appear. */}
             <Link
               href="/"
-              className="ss-tap hidden items-center gap-1.5 text-[0.78rem] font-semibold text-ss-muted transition-colors hover:text-ss-blue sm:inline-flex"
+              className="ss-tap hidden items-center gap-1.5 whitespace-nowrap text-[0.78rem] font-semibold text-ss-muted transition-colors hover:text-ss-blue lg:inline-flex"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               {t(DASHBOARD_COPY.backToSite.en, DASHBOARD_COPY.backToSite.hi)}
             </Link>
+            {/* The doorway to the OTHER layer. It says what it is and that it is
+                private, because "Trade Desk" read as another marketplace page —
+                a seller needs to know they are leaving the Seller Centre for
+                their own books. */}
             <Link
               href="/trade-desk"
+              title={t(DASHBOARD_COPY.erpPrivateCue.en, DASHBOARD_COPY.erpPrivateCue.hi)}
+              aria-label={t(DASHBOARD_COPY.erpPrivateCue.en, DASHBOARD_COPY.erpPrivateCue.hi)}
               className="ss-tap inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-ss-orange/50 bg-ss-orange/10 px-2.5 py-1.5 text-[0.78rem] font-bold text-ss-orange transition-colors hover:bg-ss-orange/20 sm:px-3"
             >
-              <Building2 className="h-3.5 w-3.5 shrink-0" />
-              <span className="sm:hidden">Trade Desk</span>
-              <span className="hidden sm:inline">Merchant Trade Desk &rarr;</span>
+              <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="sm:hidden">{t(DASHBOARD_COPY.erpLinkShort.en, DASHBOARD_COPY.erpLinkShort.hi)}</span>
+              <span className="hidden sm:inline">
+                {t(DASHBOARD_COPY.erpLink.en, DASHBOARD_COPY.erpLink.hi)}
+              </span>
+              <span className="hidden rounded-full bg-ss-orange/15 px-1.5 py-0.5 text-[0.6rem] font-bold uppercase tracking-wide lg:inline">
+                {t(DASHBOARD_COPY.erpPrivate.en, DASHBOARD_COPY.erpPrivate.hi)}
+              </span>
             </Link>
           </div>
 

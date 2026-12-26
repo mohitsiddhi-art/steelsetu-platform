@@ -47,7 +47,8 @@ export interface CreateQuoteInput {
   rfqId?: string | null;
   rfqReference?: string | null;
   supplierId?: string | null;
-  supplierName?: string | null;
+  // There is deliberately no `supplierName`: a buyer-facing quote must not carry
+  // the mill's name (Phase C compliance rule). The desk keeps provenance by id.
   buyerName?: string | null;
   buyerCompany?: string | null;
   rateBasis: RateBasis;
@@ -191,8 +192,13 @@ export async function createQuote(input: CreateQuoteInput): Promise<CreateQuoteR
     token,
     rfq_id: input.rfqId ?? null,
     rfq_reference: input.rfqReference ?? null,
+    // Provenance only: the mill is recorded by id for the desk's own records,
+    // and its NAME is never written onto a buyer-facing quote. `get_quote_by_token`
+    // still returns `supplier_name` (null here) — removing that key from the RPC
+    // is a separate migration (040), so this is a render+write fix, not the whole
+    // boundary.
     supplier_id: input.supplierId ?? null,
-    supplier_name: input.supplierName ?? null,
+    supplier_name: null,
     buyer_name: input.buyerName ?? null,
     buyer_company: input.buyerCompany ?? null,
     status: 'issued',

@@ -111,10 +111,22 @@ export default function SteelsetuLogo({
     <Link href={href} className={`inline-flex items-center gap-3 group ${className}`} aria-label="Steelsetu Home">
       {iconSvg}
       <div className="flex flex-col">
+        {/* The wordmark must follow `tone`. It used to ignore it and always paint
+            the dark-theme gradient (`from-slate-100` — near-white), which on the
+            light topbar left "STEEL" invisible next to the orange "SETU". Light
+            tone = dark wordmark, no sheen; dark tone keeps the gradient. */}
         <span
-          className="font-extrabold tracking-tight text-lg leading-tight uppercase font-display bg-gradient-to-r from-slate-100 via-amber-300 to-slate-200 bg-clip-text text-transparent drop-shadow-[0_2px_4px_rgba(255,107,0,0.35)] hover:scale-105 transition-transform duration-300 steel-sheen-animate"
+          className={
+            isLight
+              ? 'font-extrabold tracking-tight text-lg leading-tight uppercase font-display transition-transform duration-300 hover:scale-105'
+              : 'font-extrabold tracking-tight text-lg leading-tight uppercase font-display bg-gradient-to-r from-slate-100 via-amber-300 to-slate-200 bg-clip-text text-transparent drop-shadow-[0_2px_4px_rgba(255,107,0,0.35)] hover:scale-105 transition-transform duration-300 steel-sheen-animate'
+          }
+          style={isLight ? { color: textColor } : undefined}
         >
-          STEEL<span className="text-ss-orange">SETU</span>
+          STEEL
+          {/* A deeper orange than the dark-tone one: #f97316 on white is only
+              ~2.9:1, which fails AA even for large text. */}
+          <span style={{ color: isLight ? '#c2410c' : '#f97316' }}>SETU</span>
         </span>
         <span
           className="text-[10px] font-mono uppercase tracking-widest leading-none mt-0.5"

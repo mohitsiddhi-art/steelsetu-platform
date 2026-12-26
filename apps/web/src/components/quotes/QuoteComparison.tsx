@@ -146,7 +146,9 @@ export default function QuoteComparison({ quotes }: { quotes: MyQuote[] }) {
                 <th key={q.id} className="min-w-[190px] px-4 py-3 align-top">
                   <span className="block font-mono text-[11px] text-ss-text">{q.quoteRef}</span>
                   <span className="mt-0.5 block text-[10px] font-normal text-ss-muted">
-                    {q.supplierName ?? 'Desk quote'}
+                    {/* The desk issues every quote; the mill is never named to a
+                        buyer (see the Phase C compliance note). */}
+                    Singhi Enterprises — Trade Desk
                   </span>
                   <span className="mt-1 inline-block rounded-full border border-ss-line px-2 py-0.5 text-[9px] font-semibold text-ss-muted">
                     {stageLabel(q.status)}
