@@ -55,7 +55,13 @@ export default async function DashboardRoleLayout({
   ]);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
+    // Light, like the shell above it (`dashboard/layout.tsx` declares
+    // `data-layer="product" bg-ss-light`) and like every page in the tree —
+    // which all render `text-ss-text` / `text-ss-muted`, i.e. dark ink. The
+    // near-black background this used to carry made those headings
+    // dark-on-dark: `--ss-text` on `bg-slate-950` measures 1.08:1.
+    // The app bar stays dark on purpose — it is a bar, not the page.
+    <div className="flex min-h-screen flex-col bg-ss-light">
       <header className="sticky top-0 z-30 border-b border-white/10 bg-ss-graphite/80 backdrop-blur-xl">
         <div className="ss-container flex h-14 items-center justify-between gap-3">
           <Link

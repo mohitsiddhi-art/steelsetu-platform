@@ -35,9 +35,12 @@ const PROMPTS = [
   },
   {
     key: 'delivery',
+    // `name` is the *product* in the box (or the contact fallback), so the ask
+    // has to be about that product's delivery — "confirm delivery to TMT Bar"
+    // read as though the bar were the destination.
     label: FORM_COPY.chatPromptDelivery,
     build: (name: string) =>
-      `Hi Singhi Enterprises, please confirm delivery to ${name}.`,
+      `Hi Singhi Enterprises, please confirm the delivery timeline for ${name}.`,
   },
 ] as const;
 

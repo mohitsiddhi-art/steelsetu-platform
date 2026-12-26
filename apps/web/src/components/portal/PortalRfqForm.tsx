@@ -11,6 +11,7 @@ import {
   PortalSubmit,
 } from '@/components/portal/PortalField';
 import { RFQ_COPY, VALIDATION_COPY, ValidationKey } from '@/lib/portalCopy';
+import { formatTons } from '@/lib/format';
 import type { SteelProduct } from '@/types/steel';
 
 /**
@@ -142,14 +143,18 @@ export default function PortalRfqForm({
       </div>
 
       {selected && (
+        // These two figures are the mill's floor and the product's spot stock —
+        // they are *not* the quantity in the box above. Labelling them
+        // "Quantity" and "Tonnage" made two different numbers look like the
+        // buyer's request and forced them to work out which was which.
         <p className="ss-tabular mt-4 rounded-lg bg-ss-light px-3.5 py-2.5 text-[0.78rem] text-ss-muted">
-          {t(RFQ_COPY.quantity.en, RFQ_COPY.quantity.hi)}:{' '}
+          {t(RFQ_COPY.minimumOrder.en, RFQ_COPY.minimumOrder.hi)}:{' '}
           <strong className="text-ss-text">
-            {selected.minimumOrderTons !== undefined ? `${selected.minimumOrderTons} MT` : 'On request'}
+            {selected.minimumOrderTons !== undefined ? `${selected.minimumOrderTons} MT` : t(RFQ_COPY.onRequest.en, RFQ_COPY.onRequest.hi)}
           </strong>{' '}
-          · {t(RFQ_COPY.tons.en, RFQ_COPY.tons.hi)}:{' '}
+          · {t(RFQ_COPY.inStock.en, RFQ_COPY.inStock.hi)}:{' '}
           <strong className="text-ss-text">
-            {selected.inventoryTons} MT
+            {formatTons(selected.inventoryTons)} MT
           </strong>
         </p>
       )}

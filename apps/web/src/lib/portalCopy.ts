@@ -277,6 +277,9 @@ export const SECTION_COPY: Record<
   {
     title: { en: string; hi: string };
     description: { en: string; hi: string };
+    /** Seller wording, used only where the buyer wording asserts buying behaviour. */
+    titleSeller?: { en: string; hi: string };
+    descriptionSeller?: { en: string; hi: string };
   }
 > = {
   wishlist: {
@@ -285,6 +288,10 @@ export const SECTION_COPY: Record<
       en: 'Every product you bookmarked from the catalogue, with its live rate.',
       hi: 'कैटलॉग से बुकमार्क किए गए सभी उत्पाद, उनकी लाइव दर के साथ।',
     },
+    descriptionSeller: {
+      en: 'Products you have saved from the catalogue, with their live rate.',
+      hi: 'कैटलॉग से सहेजे गए उत्पाद, उनकी लाइव दर के साथ।',
+    },
   },
   inquiries: {
     title: { en: 'My Inquiries', hi: 'मेरी पूछताछ' },
@@ -292,12 +299,20 @@ export const SECTION_COPY: Record<
       en: 'Quote requests you have raised and where each one stands.',
       hi: 'आपके द्वारा किए गए कोटेशन अनुरोध और उनकी वर्तमान स्थिति।',
     },
+    descriptionSeller: {
+      en: 'Requests you have raised with the Singhi desk and where each one stands.',
+      hi: 'सिंघी डेस्क के साथ की गई आपकी पूछताछ और उनकी वर्तमान स्थिति।',
+    },
   },
   rfqs: {
     title: { en: 'My RFQs', hi: 'मेरे RFQ' },
     description: {
       en: 'Multi-mill requests sent to the Burrabazar trade desk.',
       hi: 'बराबाज़ार ट्रेड डेस्क को भेजे गए मल्टी-मिल अनुरोध।',
+    },
+    descriptionSeller: {
+      en: 'Your multi-mill requests, routed through the Burrabazar desk.',
+      hi: 'बराबाज़ार डेस्क से भेजे गए आपके मल्टी-मिल अनुरोध।',
     },
   },
   chat: {
@@ -326,6 +341,10 @@ export const SECTION_COPY: Record<
     description: {
       en: 'Rate alerts on the grades and sizes you buy most.',
       hi: 'आपकी सबसे खरीदी जाने वाली ग्रेड और साइज़ पर रेट अलर्ट।',
+    },
+    descriptionSeller: {
+      en: 'Rate alerts on the grades and sizes you follow.',
+      hi: 'आपकी नज़र रखने वाली ग्रेड और साइज़ पर रेट अलर्ट।',
     },
   },
   settings: {
@@ -413,6 +432,107 @@ export const DASHBOARD_CARDS: DashboardCard[] = [
     accent: '#0B1220',
   },
 ];
+
+/**
+ * The same eight destinations, in the **seller's** voice.
+ *
+ * The buyer set above asserts buying behaviour — *"Track every quote request
+ * you have sent"*, *"Rate alerts on the grades and sizes you buy most"*,
+ * *"groups you belong to"* — and the tile grid rendered it for both roles, so a
+ * seller read a description of someone else's job. These keep the same eight
+ * links (each is a real page for either role) but state them as the seller's
+ * own records. Seller-specific marketplace tools (listings, received offers)
+ * are a separate, later surface.
+ */
+export const DASHBOARD_CARDS_SELLER: DashboardCard[] = [
+  {
+    key: 'wishlist',
+    title: 'Saved Products',
+    titleHi: 'सहेजे गए उत्पाद',
+    description: 'Products you have saved from the catalogue, in one list.',
+    descriptionHi: 'कैटलॉग से सहेजे गए उत्पाद, एक सूची में।',
+    accent: '#2563EB',
+  },
+  {
+    key: 'inquiries',
+    title: 'My Inquiries',
+    titleHi: 'मेरी पूछताछ',
+    description: 'Requests you have raised with the Singhi desk and where they stand.',
+    descriptionHi: 'सिंघी डेस्क के साथ की गई आपकी पूछताछ और उनकी स्थिति।',
+    accent: '#F97316',
+  },
+  {
+    key: 'rfqs',
+    title: 'My RFQs',
+    titleHi: 'मेरे RFQ',
+    description: 'Your multi-mill requests, routed through the Burrabazar desk.',
+    descriptionHi: 'बराबाज़ार डेस्क से भेजे गए आपके मल्टी-मिल अनुरोध।',
+    accent: '#0F1117',
+  },
+  {
+    key: 'chat',
+    title: 'Chat',
+    titleHi: 'चैट',
+    description: 'Talk to the Singhi desk on WhatsApp about a live requirement.',
+    descriptionHi: 'लाइव आवश्यकता पर सिंघी डेस्क से व्हाट्सएप पर बात करें।',
+    accent: '#25D366',
+  },
+  {
+    key: 'community',
+    title: 'Community Groups',
+    titleHi: 'समुदाय समूह',
+    description: 'Fabricator and contractor groups for your trade.',
+    descriptionHi: 'आपके व्यवसाय के फैब्रिकेटर और ठेकेदार समूह।',
+    accent: '#1D4ED8',
+  },
+  {
+    key: 'tickets',
+    title: 'Support Tickets',
+    titleHi: 'सहायता टिकट',
+    description: 'Raise a ticket and follow it through to resolution.',
+    descriptionHi: 'टिकट बनाएँ और उसके निपटान तक देखें।',
+    accent: '#EA580C',
+  },
+  {
+    key: 'searches',
+    title: 'Saved Searches & Alerts',
+    titleHi: 'सर्च और अलर्ट',
+    description: 'Rate alerts on the grades and sizes you follow.',
+    descriptionHi: 'आपकी नज़र रखने वाली ग्रेड और साइज़ पर रेट अलर्ट।',
+    accent: '#5B6478',
+  },
+  {
+    key: 'settings',
+    title: 'Profile Settings',
+    titleHi: 'प्रोफ़ाइल सेटिंग्स',
+    description: 'Company details, GSTIN, city and preferred language.',
+    descriptionHi: 'कंपनी विवरण, GSTIN, शहर और पसंदीदा भाषा।',
+    accent: '#0B1220',
+  },
+];
+
+/** The eight tiles for a role. */
+export function dashboardCards(role: 'buyer' | 'seller'): DashboardCard[] {
+  return role === 'seller' ? DASHBOARD_CARDS_SELLER : DASHBOARD_CARDS;
+}
+
+/**
+ * A section's heading + description for a role.
+ *
+ * Only the sections whose buyer wording asserts buying behaviour carry a
+ * seller override; everything else falls through to the one shared string.
+ */
+export function sectionCopy(
+  section: DashboardSection,
+  role: 'buyer' | 'seller'
+): { title: { en: string; hi: string }; description: { en: string; hi: string } } {
+  const copy = SECTION_COPY[section];
+  if (role !== 'seller') return { title: copy.title, description: copy.description };
+  return {
+    title: copy.titleSeller ?? copy.title,
+    description: copy.descriptionSeller ?? copy.description,
+  };
+}
 
 /**
  * Where a dashboard tile lives.
@@ -528,7 +648,8 @@ export const FORM_COPY = {
   },
   chatPromptRate: { en: 'Share today’s rate for', hi: 'आज का दर भेजें' },
   chatPromptStock: { en: 'Check spot stock for', hi: 'स्पॉट स्टॉक देखें' },
-  chatPromptDelivery: { en: 'Confirm delivery to', hi: 'डिलीवरी की पुष्टि करें' },
+  /** Asks about the *product* being delivered — it is filled with a product name. */
+  chatPromptDelivery: { en: 'Confirm delivery timeline for', hi: 'इसकी डिलीवरी समय-सीमा बताएँ' },
   groups: { en: 'Groups', hi: 'समूह' },
   members: { en: 'Members', hi: 'सदस्य' },
   posts: { en: 'Posts', hi: 'पोस्ट' },
@@ -608,6 +729,11 @@ export const WISHLIST_COPY = {
 export const RFQ_COPY = {
   pickProduct: { en: 'Product', hi: 'उत्पाद' },
   quantity: { en: 'Quantity (MT)', hi: 'मात्रा (मीट्रिक टन)' },
+  /** The mill's minimum order — a *floor* for the quantity box, not the quantity. */
+  minimumOrder: { en: 'Min order', hi: 'न्यूनतम ऑर्डर' },
+  /** The product's spot stock — again not the quantity the buyer typed. */
+  inStock: { en: 'In stock', hi: 'स्टॉक में' },
+  onRequest: { en: 'On request', hi: 'अनुरोध पर' },
   pincode: { en: 'Delivery PIN code', hi: 'डिलीवरी पिन कोड' },
   gstin: { en: 'GSTIN', hi: 'जीएसटीआईएन' },
   gstinHint: {
@@ -652,7 +778,7 @@ export const COMMUNITY_COPY = {
 export const CHAT_COPY = {
   promptRate: { en: 'Share today’s rate for', hi: 'आज का दर भेजें' },
   promptStock: { en: 'Check spot stock for', hi: 'स्पॉट स्टॉक देखें' },
-  promptDelivery: { en: 'Confirm delivery to', hi: 'डिलीवरी की पुष्टि करें' },
+  promptDelivery: { en: 'Confirm delivery timeline for', hi: 'इसकी डिलीवरी समय-सीमा बताएँ' },
   hours: {
     en: 'Monday to Saturday, 9am – 8pm IST',
     hi: 'सोमवार से शनिवार, सुबह 9 – रात 8 बजे (IST)',

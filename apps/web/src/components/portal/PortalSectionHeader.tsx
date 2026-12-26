@@ -1,7 +1,8 @@
 'use client';
 
+import { usePathname } from 'next/navigation';
 import { usePortalLang } from '@/components/portal/PortalLangProvider';
-import { SECTION_COPY } from '@/lib/portalCopy';
+import { sectionCopy } from '@/lib/portalCopy';
 import type { DashboardSection } from '@/types/platform';
 
 /**
@@ -13,13 +14,24 @@ import type { DashboardSection } from '@/types/platform';
  */
 export default function PortalSectionHeader({
   section,
+  role,
   children,
 }: {
   section: DashboardSection;
+  /** Optional; otherwise derived from the URL. */
+  role?: 'buyer' | 'seller';
   children?: React.ReactNode;
 }) {
   const { t } = usePortalLang();
-  const copy = SECTION_COPY[section];
+  const pathname = usePathname();
+
+  // `/dashboard/[role]/…`. The role layout already refuses a URL whose segment
+  // disagrees with the signed-in account, so the URL is a safe source here — and
+  // deriving it keeps the eight call sites unchanged.
+  const effectiveRole =
+    role ?? (pathname?.startsWith('/dashboard/seller') ? 'seller' : 'buyer');
+
+  const copy = sectionCopy(section, effectiveRole);
 
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">

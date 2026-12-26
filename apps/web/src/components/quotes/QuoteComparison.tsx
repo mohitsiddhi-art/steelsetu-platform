@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import {
   AlertCircle,
   CheckCircle2,
@@ -29,7 +30,7 @@ const isPlaceable = (status: string) => isPlaceableByBuyer(status as QuoteStatus
 
 function Missing() {
   return (
-    <span className="rounded-md border border-amber-800/60 bg-amber-950/40 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-amber-400">
+    <span className="rounded-md border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-amber-700">
       Not provided
     </span>
   );
@@ -52,6 +53,12 @@ function leadTime(q: MyQuote): number | null {
 }
 
 export default function QuoteComparison({ quotes }: { quotes: MyQuote[] }) {
+  const pathname = usePathname();
+  // `/dashboard/[role]/quotes`; the role layout already refuses a segment that
+  // disagrees with the account, so the URL is safe here — and it keeps the
+  // "track order" link inside this role's tree instead of hopping to the buyer's.
+  const role = pathname?.startsWith('/dashboard/seller') ? 'seller' : 'buyer';
+
   const [busyToken, setBusyToken] = useState<string | null>(null);
   const [placed, setPlaced] = useState<{ orderRef: string; quoteRef: string; already?: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -74,13 +81,13 @@ export default function QuoteComparison({ quotes }: { quotes: MyQuote[] }) {
 
   if (quotes.length === 0) {
     return (
-      <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-12 text-center">
-        <ShoppingCart className="mx-auto h-8 w-8 text-slate-700" />
-        <h2 className="mt-3 text-sm font-semibold text-slate-300">No quotations yet</h2>
-        <p className="mx-auto mt-1 max-w-sm text-xs text-slate-500">
+      <div className="rounded-2xl border border-dashed border-ss-line bg-white px-6 py-12 text-center">
+        <ShoppingCart className="mx-auto h-8 w-8 text-ss-muted" />
+        <h2 className="mt-3 text-sm font-semibold text-ss-text">No quotations yet</h2>
+        <p className="mx-auto mt-1 max-w-sm text-xs text-ss-muted">
           Post a requirement and the desk will send private quote links you can compare here.
         </p>
-        <Link href="/rfq" className="mt-4 inline-block text-xs font-semibold text-blue-400 hover:underline">
+        <Link href="/rfq" className="mt-4 inline-block text-xs font-semibold text-ss-blue hover:underline">
           Post a requirement →
         </Link>
       </div>
@@ -90,22 +97,22 @@ export default function QuoteComparison({ quotes }: { quotes: MyQuote[] }) {
   return (
     <div className="space-y-4">
       {placed && (
-        <div className="rounded-2xl border border-emerald-800/60 bg-emerald-950/20 p-5">
-          <div className="flex items-center gap-2 text-emerald-300">
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
+          <div className="flex items-center gap-2 text-emerald-700">
             <CheckCircle2 size={16} />
             <span className="text-sm font-bold">
               {placed.already ? 'Order already exists for this quote' : 'Order placed'}
             </span>
           </div>
-          <p className="mt-2 font-mono text-xs tracking-widest text-emerald-400">{placed.orderRef}</p>
-          <p className="mt-2 text-xs text-slate-400">
+          <p className="mt-2 font-mono text-xs tracking-widest text-emerald-700">{placed.orderRef}</p>
+          <p className="mt-2 text-xs text-ss-muted">
             Raised against <span className="font-mono">{placed.quoteRef}</span> with the locked quote total. The desk
             confirms seller assignment and dispatch — track it in your orders.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Link
-              href="/dashboard/buyer/orders"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 px-3 py-2 text-xs font-semibold text-slate-200 hover:border-slate-500"
+              href={`/dashboard/${role}/orders`}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-ss-line px-3 py-2 text-xs font-semibold text-ss-text hover:border-ss-blue"
             >
               <ExternalLink size={13} /> Track order
             </Link>
@@ -125,23 +132,23 @@ export default function QuoteComparison({ quotes }: { quotes: MyQuote[] }) {
       )}
 
       {error && (
-        <div className="flex items-center gap-2 rounded-xl border border-red-800 bg-red-950/60 px-3 py-2 text-xs text-red-300">
+        <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
           <AlertCircle size={14} /> <span>{error}</span>
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-2xl border border-slate-800">
+      <div className="overflow-x-auto rounded-2xl border border-ss-line bg-white">
         <table className="w-full min-w-[640px] text-left text-xs">
           <thead>
-            <tr className="bg-slate-900/80">
-              <th className="px-4 py-3 text-[10px] uppercase tracking-wide text-slate-500">Compare</th>
+            <tr className="bg-ss-light">
+              <th className="px-4 py-3 text-[10px] uppercase tracking-wide text-ss-muted">Compare</th>
               {quotes.map((q) => (
                 <th key={q.id} className="min-w-[190px] px-4 py-3 align-top">
-                  <span className="block font-mono text-[11px] text-white">{q.quoteRef}</span>
-                  <span className="mt-0.5 block text-[10px] font-normal text-slate-400">
+                  <span className="block font-mono text-[11px] text-ss-text">{q.quoteRef}</span>
+                  <span className="mt-0.5 block text-[10px] font-normal text-ss-muted">
                     {q.supplierName ?? 'Desk quote'}
                   </span>
-                  <span className="mt-1 inline-block rounded-full border border-slate-700 px-2 py-0.5 text-[9px] font-semibold text-slate-300">
+                  <span className="mt-1 inline-block rounded-full border border-ss-line px-2 py-0.5 text-[9px] font-semibold text-ss-muted">
                     {stageLabel(q.status)}
                   </span>
                 </th>
@@ -156,7 +163,7 @@ export default function QuoteComparison({ quotes }: { quotes: MyQuote[] }) {
                 const top = high ?? low;
                 return (
                   <Cell key={q.id}>
-                    <span className="font-mono text-white">
+                    <span className="font-mono text-ss-text">
                       {low === top ? formatInr(low) : `${formatInr(low)} – ${formatInr(top)}`}
                     </span>
                   </Cell>
@@ -176,7 +183,7 @@ export default function QuoteComparison({ quotes }: { quotes: MyQuote[] }) {
               {quotes.map((q) => (
                 <Cell key={q.id}>
                   {q.freightInr != null ? (
-                    <span className="font-mono text-slate-300">{formatInr(q.freightInr)}</span>
+                    <span className="font-mono text-ss-text">{formatInr(q.freightInr)}</span>
                   ) : (
                     <Missing />
                   )}
@@ -188,7 +195,7 @@ export default function QuoteComparison({ quotes }: { quotes: MyQuote[] }) {
               {quotes.map((q) => (
                 <Cell key={q.id}>
                   {q.gstPct != null ? (
-                    <span className="font-mono text-slate-300">{q.gstPct}%</span>
+                    <span className="font-mono text-ss-text">{q.gstPct}%</span>
                   ) : (
                     <Missing />
                   )}
@@ -211,7 +218,7 @@ export default function QuoteComparison({ quotes }: { quotes: MyQuote[] }) {
                 if (qtys.length === 0) return <Cell key={q.id}><Missing /></Cell>;
                 return (
                   <Cell key={q.id}>
-                    <span className="font-mono text-slate-300">
+                    <span className="font-mono text-ss-text">
                       {qtys.reduce((a, b) => a + b, 0).toLocaleString('en-IN')} MT
                     </span>
                   </Cell>
@@ -231,7 +238,7 @@ export default function QuoteComparison({ quotes }: { quotes: MyQuote[] }) {
               {quotes.map((q) => (
                 <Cell key={q.id}>
                   {q.totalInr != null ? (
-                    <span className="font-mono text-base font-bold text-white">{formatInr(q.totalInr)}</span>
+                    <span className="font-mono text-base font-bold text-ss-text">{formatInr(q.totalInr)}</span>
                   ) : (
                     <Missing />
                   )}
@@ -247,7 +254,7 @@ export default function QuoteComparison({ quotes }: { quotes: MyQuote[] }) {
                       type="button"
                       onClick={() => place(q)}
                       disabled={!isPlaceable(q.status) || busyToken !== null}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-[11px] font-bold text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-ss-blue px-3 py-2 text-[11px] font-bold text-white hover:bg-ss-blue-deep disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
                     >
                       {busyToken === q.token ? (
                         <Loader2 size={13} className="animate-spin" />
@@ -258,7 +265,7 @@ export default function QuoteComparison({ quotes }: { quotes: MyQuote[] }) {
                     </button>
                     <Link
                       href={`/quotes/${q.token}`}
-                      className="inline-flex items-center justify-center gap-1 text-[10px] font-semibold text-blue-400 hover:underline"
+                      className="inline-flex items-center justify-center gap-1 text-[10px] font-semibold text-ss-blue hover:underline"
                     >
                       <ExternalLink size={11} /> Open quote
                     </Link>
@@ -270,7 +277,7 @@ export default function QuoteComparison({ quotes }: { quotes: MyQuote[] }) {
         </table>
       </div>
 
-      <p className="text-[10px] leading-relaxed text-slate-500">
+      <p className="text-[10px] leading-relaxed text-ss-muted">
         Rates shown are the locked figures from each quotation and are not recalculated. Placing an order copies those
         locked totals into the order record; the desk confirms stock, rate and dispatch before billing — no payment is
         taken here.
@@ -289,11 +296,11 @@ function Row({
   children: React.ReactNode;
 }) {
   return (
-    <tr className="border-t border-slate-800">
+    <tr className="border-t border-ss-line">
       <th
         scope="row"
         className={`px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-wide ${
-          emphasise ? 'text-slate-300' : 'text-slate-500'
+          emphasise ? 'text-ss-text' : 'text-ss-muted'
         }`}
       >
         {label}
@@ -304,5 +311,5 @@ function Row({
 }
 
 function Cell({ children }: { children: React.ReactNode }) {
-  return <td className="px-4 py-3 align-top text-slate-200">{children}</td>;
+  return <td className="px-4 py-3 align-top text-ss-text">{children}</td>;
 }

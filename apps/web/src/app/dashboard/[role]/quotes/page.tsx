@@ -15,12 +15,21 @@ import { ClipboardList, ShoppingBag } from 'lucide-react';
 
 export const instant = false;
 
-export default async function QuotesPage() {
+export default async function QuotesPage({
+  params,
+}: {
+  params: Promise<{ role: string }>;
+}) {
   // Reads the session cookie and the RLS-scoped rows, so it is request-time.
   await connection();
 
+  const { role: roleParam } = await params;
   const profile = await getCurrentProfile();
   if (!profile) redirect('/user-login?next=/dashboard');
+
+  // The layout already validated the segment; using it keeps "My orders" in
+  // this role's tree instead of always pointing at the buyer's.
+  const role = roleParam === 'seller' ? 'seller' : 'buyer';
 
   const quotes = await getMyQuotes();
 
@@ -39,7 +48,7 @@ export default async function QuotesPage() {
 
       <div className="mt-6 flex flex-wrap gap-3">
         <Link
-          href="/dashboard/buyer/orders"
+          href={`/dashboard/${role}/orders`}
           className="ss-tap inline-flex items-center gap-2 rounded-xl border border-ss-line bg-white px-4 py-2.5 text-[0.8rem] font-bold text-ss-text hover:border-ss-blue hover:text-ss-blue"
         >
           <ShoppingBag className="h-4 w-4" aria-hidden="true" /> My orders

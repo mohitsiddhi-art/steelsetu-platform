@@ -13,7 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 import { usePortalLang } from '@/components/portal/PortalLangProvider';
-import { DASHBOARD_CARDS, dashboardHref } from '@/lib/portalCopy';
+import { dashboardCards, dashboardHref } from '@/lib/portalCopy';
 import type { DashboardSection } from '@/types/platform';
 
 /**
@@ -48,9 +48,13 @@ export default function PortalTileGrid({
 }) {
   const { t } = usePortalLang();
 
+  // The copy is role-specific: the buyer set describes buying, which is
+  // somebody else's job on a seller's dashboard.
+  const cards = dashboardCards(role);
+
   return (
     <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      {DASHBOARD_CARDS.map((card) => {
+      {cards.map((card) => {
         const Icon = SECTION_ICONS[card.key];
         const count = counts?.[card.key];
         const href = dashboardHref(role, card.key);

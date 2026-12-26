@@ -23,17 +23,27 @@ import { MessageCircle, PackageCheck, ShieldCheck, Truck, XCircle } from 'lucide
 export const instant = false;
 
 function statusTone(status: string): string {
-  if (status === 'COMPLETED') return 'border-emerald-800 bg-emerald-950/60 text-emerald-300';
-  if (status === 'CANCELLED') return 'border-rose-900 bg-rose-950/50 text-rose-300';
-  if (status === 'DISPATCHED') return 'border-blue-800 bg-blue-950/60 text-blue-300';
-  return 'border-slate-700 bg-slate-900 text-slate-300';
+  if (status === 'COMPLETED') return 'border-emerald-300 bg-emerald-50 text-emerald-700';
+  if (status === 'CANCELLED') return 'border-rose-300 bg-rose-50 text-rose-700';
+  if (status === 'DISPATCHED') return 'border-blue-300 bg-blue-50 text-blue-700';
+  return 'border-ss-line bg-ss-light text-ss-muted';
 }
 
-export default async function BuyerOrdersPage() {
+export default async function BuyerOrdersPage({
+  params,
+}: {
+  params: Promise<{ role: string }>;
+}) {
   await connection();
 
+  const { role: roleParam } = await params;
   const profile = await getCurrentProfile();
   if (!profile) redirect('/user-login?next=/dashboard');
+
+  // Same segment the layout already validated. The two links below used to be
+  // hard-coded to `/dashboard/buyer/...`, which bounced a seller through the
+  // buyer tree (and back) on every click.
+  const role = roleParam === 'seller' ? 'seller' : 'buyer';
 
   const orders = await getMyOrders();
 
@@ -61,12 +71,12 @@ export default async function BuyerOrdersPage() {
 
       {orders.length === 0 ? (
         <div className="mt-8 rounded-2xl border border-dashed border-ss-line bg-white px-6 py-12 text-center">
-          <Truck className="mx-auto h-8 w-8 text-slate-300" aria-hidden="true" />
+          <Truck className="mx-auto h-8 w-8 text-ss-muted" aria-hidden="true" />
           <h2 className="mt-3 text-sm font-semibold text-ss-text">No orders yet</h2>
           <p className="mx-auto mt-1 max-w-sm text-xs text-ss-muted">
             Accept a quotation and place an order from your quotations page.
           </p>
-          <Link href="/dashboard/buyer/quotes" className="mt-4 inline-block text-xs font-semibold text-ss-blue hover:underline">
+          <Link href={`/dashboard/${role}/quotes`} className="mt-4 inline-block text-xs font-semibold text-ss-blue hover:underline">
             View my quotations →
           </Link>
         </div>
@@ -97,7 +107,7 @@ export default async function BuyerOrdersPage() {
 
                 {/* Controlled pipeline rail */}
                 {cancelled ? (
-                  <div className="mt-4 flex items-center gap-2 rounded-xl border border-rose-900/60 bg-rose-950/30 px-3 py-2 text-[11px] font-semibold text-rose-300">
+                  <div className="mt-4 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-700">
                     <XCircle className="h-3.5 w-3.5" aria-hidden="true" /> This order was cancelled.
                   </div>
                 ) : (
@@ -109,7 +119,7 @@ export default async function BuyerOrdersPage() {
                           <span
                             className={`rounded-full border px-2.5 py-1 text-[10px] font-semibold ${
                               done
-                                ? 'border-emerald-700 bg-emerald-950/50 text-emerald-300'
+                                ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
                                 : 'border-slate-200 bg-slate-50 text-slate-400'
                             }`}
                           >
@@ -139,7 +149,7 @@ export default async function BuyerOrdersPage() {
 
                 {/* Audit trail */}
                 <div className="mt-4">
-                  <h3 className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Status history</h3>
+                  <h3 className="text-[10px] font-bold uppercase tracking-wide text-ss-muted">Status history</h3>
                   <ul className="mt-2 space-y-1.5">
                     {order.events.length === 0 ? (
                       <li className="text-[11px] text-ss-muted">No status events recorded yet.</li>
@@ -172,7 +182,7 @@ export default async function BuyerOrdersPage() {
                   </a>
                   {order.quoteId && (
                     <Link
-                      href="/dashboard/buyer/quotes"
+                      href={`/dashboard/${role}/quotes`}
                       className="ss-tap inline-flex items-center gap-2 rounded-xl border border-ss-line px-3 py-2 text-[11px] font-semibold text-ss-text hover:border-ss-blue"
                     >
                       Source quotation
@@ -191,7 +201,7 @@ export default async function BuyerOrdersPage() {
 function Field({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <dt className="text-[10px] uppercase tracking-wide text-slate-500">{label}</dt>
+      <dt className="text-[10px] uppercase tracking-wide text-ss-muted">{label}</dt>
       <dd className="mt-0.5 font-mono text-ss-text">{value}</dd>
     </div>
   );
