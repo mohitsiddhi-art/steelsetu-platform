@@ -2,7 +2,8 @@ import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import Navbar from '@/components/layout/Navbar';
 import TradeDeskCrmClient from '@/components/crm/TradeDeskCrmClient';
-import QuoteBuilder from '@/components/crm/QuoteBuilder';
+import QuoteBuilder, { type BuilderPrefill } from '@/components/crm/QuoteBuilder';
+import SupplierOffersDesk from '@/components/crm/SupplierOffersDesk';
 import QuotePipeline from '@/components/crm/QuotePipeline';
 import OrderControl from '@/components/crm/OrderControl';
 import { connection } from 'next/server';
@@ -13,12 +14,19 @@ import { getCurrentProfile } from '@/services/userService';
 import { getSuppliers } from '@/services/platformService';
 import { getStaffOrders } from '@/services/orderService';
 import { getStaffQuotes } from '@/services/quoteService';
+import { getDeskOffers, getDeskRfqs, getOfferForAward } from '@/services/deskSourcingService';
 
 export const instant = false;
 
-export default async function TradeDeskPage() {
+export default async function TradeDeskPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   // Reads the session cookie (profile + staff claim), so it is request-time.
   await connection();
+
+  const query = await searchParams;
 
   const staff = await getStaffIdentity();
 
@@ -63,6 +71,43 @@ export default async function TradeDeskPage() {
   // The quotation pipeline (Phase B): staff-only, and empty for anyone else.
   const staffQuotes = staff ? await getStaffQuotes() : [];
 
+  // Phase C Batch 3: the marketplace half of the desk — requirements, routing and
+  // the confidential offers comparison. Staff-only, and the database agrees.
+  const deskRfqs = staff ? await getDeskRfqs() : [];
+  const deskOffers = staff ? await getDeskOffers() : [];
+
+  /**
+   * The award handoff. `?award=<offerId>` opens the builder prefilled from that
+   * confidential offer — with the mill's **rate left out**, because the desk
+   * reprices before a buyer sees anything.
+   *
+   * The id is resolved server-side through `getOfferForAward`, so an id that
+   * names nothing (or that the caller cannot read) simply yields no prefill
+   * rather than a forged one.
+   */
+  const awardId = typeof query.award === 'string' && query.award.trim() ? query.award.trim() : null;
+  let prefill: BuilderPrefill | null = null;
+
+  if (staff && awardId) {
+    const offer = await getOfferForAward(awardId);
+    if (offer && offer.status !== 'rejected' && offer.status !== 'withdrawn') {
+      const refFromRfq = deskRfqs.find((r) => r.id === offer.rfqId);
+      prefill = {
+        rfqReference: offer.rfqReference ?? refFromRfq?.referenceId ?? '',
+        sourceSupplierQuoteId: offer.id,
+        validUntil: offer.validUntil,
+        // No rate: `ratePerTonInr` is not carried at all.
+        lines: offer.items.map((i) => ({
+          productName: i.productName ?? '',
+          sku: i.sku,
+          grade: i.grade,
+          quantityTons: i.quantityTons ?? 1,
+          leadTimeDays: i.leadTimeDays,
+        })),
+      };
+    }
+  }
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
       <Navbar />
@@ -70,7 +115,8 @@ export default async function TradeDeskPage() {
       <div className="mx-auto w-full max-w-7xl space-y-8 px-6 pt-8">
         {staff ? (
           <>
-            <QuoteBuilder rfqs={initialRfqs} suppliers={suppliers} />
+            <QuoteBuilder rfqs={initialRfqs} suppliers={suppliers} prefill={prefill} />
+            <SupplierOffersDesk rfqs={deskRfqs} offers={deskOffers} suppliers={suppliers} />
             <QuotePipeline quotes={staffQuotes} />
             <OrderControl orders={orders} />
           </>

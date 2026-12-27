@@ -52,6 +52,12 @@ export interface CreateQuoteInput {
   // the mill's name (Phase C compliance rule). The desk keeps provenance by id.
   buyerName?: string | null;
   buyerCompany?: string | null;
+  /**
+   * Which confidential supplier offer this quote was priced from (the desk's
+   * award step). Recorded for provenance and never rendered to a buyer — the
+   * mill's NAME is not carried at all, only the id.
+   */
+  sourceSupplierQuoteId?: string | null;
   rateBasis: RateBasis;
   freightInr: number;
   gstPct: number;
@@ -210,6 +216,7 @@ export async function createQuote(input: CreateQuoteInput): Promise<CreateQuoteR
     valid_until: input.validUntil || null,
     notes: input.notes?.trim() || null,
     issued_by: staff.id,
+    source_supplier_quote_id: input.sourceSupplierQuoteId ?? null,
   });
 
   if (quoteError) {

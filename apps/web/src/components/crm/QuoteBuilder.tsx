@@ -15,6 +15,7 @@ import {
 import { createQuoteAction } from '@/app/actions/quoteActions';
 import type { RateBasis, QuoteLine } from '@/services/quoteService';
 import { buildWhatsAppUrl, getWhatsAppNumber } from '@/lib/whatsapp';
+import { computeQuoteTotals } from '@/lib/quoteMath';
 import { formatInr } from '@/lib/format';
 
 /** Minimal RFQ shape the builder needs (all staff-readable). */
@@ -34,6 +35,27 @@ export interface BuilderSupplier {
   supplierType?: string;
 }
 
+/**
+ * What the award step hands the builder.
+ *
+ * Note what is NOT here: a rate. The desk sets the price a buyer sees, so a
+ * mill's own rate is never carried across automatically — quantity, validity and
+ * lead time travel because they are facts about the requirement, but the money is
+ * a decision the desk makes with the mill's offer in front of it.
+ */
+export interface BuilderPrefill {
+  /** The requirement this quote answers. */
+  rfqReference: string;
+  /** Which confidential offer it was priced from — recorded, never rendered. */
+  sourceSupplierQuoteId: string | null;
+  /** The mill's lines WITH the rate stripped. */
+  lines: Array<Pick<QuoteLine, 'productName' | 'quantityTons' | 'leadTimeDays'> & {
+    sku?: string | null;
+    grade?: string | null;
+  }>;
+  validUntil?: string | null;
+}
+
 const emptyLine = (): QuoteLine => ({
   productName: '',
   sku: '',
@@ -43,8 +65,6 @@ const emptyLine = (): QuoteLine => ({
   leadTimeDays: null,
 });
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
-
 /**
  * Staff Quote Builder — issues a structured quote (`quotes` + `quote_items`)
  * against an RFQ, with locked line rates, stored totals and a private link.
@@ -53,18 +73,38 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 export default function QuoteBuilder({
   rfqs,
   suppliers,
+  prefill = null,
 }: {
   rfqs: BuilderRfq[];
   suppliers: BuilderSupplier[];
+  /** Set when the desk arrived from a confidential offer (?award=<offerId>). */
+  prefill?: BuilderPrefill | null;
 }) {
-  const [rfqReference, setRfqReference] = useState('');
+  const [rfqReference, setRfqReference] = useState(prefill?.rfqReference ?? '');
   const [supplierId, setSupplierId] = useState('');
   const [rateBasis, setRateBasis] = useState<RateBasis>('ex_mill');
   const [gstPct, setGstPct] = useState(18);
   const [freightInr, setFreightInr] = useState(0);
-  const [validUntil, setValidUntil] = useState('');
+  const [validUntil, setValidUntil] = useState(prefill?.validUntil ?? '');
   const [notes, setNotes] = useState('');
-  const [lines, setLines] = useState<QuoteLine[]>([emptyLine()]);
+  // The provenance id never changes for the life of this form, so it is a plain
+  // initial value rather than state the UI could edit.
+  const [sourceSupplierQuoteId] = useState<string | null>(
+    prefill?.sourceSupplierQuoteId ?? null
+  );
+  const [lines, setLines] = useState<QuoteLine[]>(
+    prefill && prefill.lines.length > 0
+      ? prefill.lines.map((l) => ({
+          ...emptyLine(),
+          productName: l.productName ?? '',
+          sku: l.sku ?? '',
+          grade: l.grade ?? '',
+          quantityTons: Number(l.quantityTons) || 1,
+          leadTimeDays: l.leadTimeDays ?? null,
+          // ratePerTonInr is deliberately left at 0.
+        }))
+      : [emptyLine()]
+  );
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -87,14 +127,12 @@ export default function QuoteBuilder({
     return { intermediaries: counterparties, mills: millRows };
   }, [suppliers]);
 
-  const totals = useMemo(() => {
-    const subtotal = round2(
-      lines.reduce((s, l) => s + (Number(l.quantityTons) || 0) * (Number(l.ratePerTonInr) || 0), 0)
-    );
-    const freight = round2(Math.max(0, Number(freightInr) || 0));
-    const gst = round2(((subtotal + freight) * (Number(gstPct) || 0)) / 100);
-    return { subtotal, freight, gst, total: round2(subtotal + freight + gst) };
-  }, [lines, freightInr, gstPct]);
+  // The same `lib/quoteMath` the mill's offer form and the comparison table use,
+  // so the preview here cannot disagree with the number the desk just compared.
+  const totals = useMemo(
+    () => computeQuoteTotals({ lines, freightInr, gstPct }),
+    [lines, freightInr, gstPct]
+  );
 
   const quoteUrl = issued
     ? `${typeof window !== 'undefined' ? window.location.origin : ''}/quotes/${issued.token}`
@@ -139,6 +177,7 @@ export default function QuoteBuilder({
       validUntil: validUntil || null,
       notes,
       lines,
+      sourceSupplierQuoteId,
     });
     setBusy(false);
     if (res.ok && res.quoteRef && res.token) {
@@ -212,6 +251,18 @@ export default function QuoteBuilder({
       <p className="mt-1 text-xs text-slate-400">
         Staff-only. Line rates are locked at issue and totals are stored — a quotation never re-prices itself.
       </p>
+
+      {sourceSupplierQuoteId && (
+        <p className="mt-4 flex items-start gap-2 rounded-lg border border-amber-800 bg-amber-950/30 px-3 py-2.5 text-xs text-amber-200">
+          <AlertCircle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>
+            Prefilled from the confidential offer for <strong>{rfqReference}</strong>. Quantity,
+            validity and lead time carried over;{' '}
+            <strong>the mill&apos;s rate did not</strong> — set the price the buyer should see, then
+            issue. Provenance is recorded against the offer.
+          </span>
+        </p>
+      )}
 
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
         <label className="block">
@@ -394,7 +445,7 @@ export default function QuoteBuilder({
       <div className="mt-4 space-y-1 rounded-xl border border-slate-800 bg-slate-950 p-3 font-mono text-xs">
         <Row label="Subtotal" value={formatInr(totals.subtotal)} />
         <Row label={`Freight`} value={formatInr(totals.freight)} />
-        <Row label={`GST @ ${gstPct}%`} value={formatInr(totals.gst)} />
+        <Row label={`GST @ ${gstPct}%`} value={formatInr(totals.gstAmount)} />
         <div className="mt-1 flex items-center justify-between border-t border-slate-800 pt-1.5">
           <span className="text-slate-300">Locked total</span>
           <span className="font-bold text-white">{formatInr(totals.total)}</span>

@@ -966,14 +966,22 @@ export const OFFER_COPY = {
     en: 'Withdraw this offer? The desk keeps the version it already saw.',
     hi: 'यह ऑफ़र वापस लें? डेस्क के पास पहले देखा गया संस्करण रहेगा।',
   },
-  revise: { en: 'Create a revision', hi: 'संशोधित ऑफ़र बनाएँ' },
+  /**
+   * The typo path, made painless.
+   *
+   * A submitted offer is frozen, so the only way to fix a mistake is to replace
+   * it. Rather than make the mill retype every line, this copies the previous
+   * offer's fields into a fresh draft — the desk keeps the version it reviewed,
+   * and the mill loses nothing but a click.
+   */
+  revise: { en: 'Withdraw & Revise', hi: 'वापस लेकर संशोधित करें' },
   reviseHint: {
-    en: 'A revision withdraws this offer and opens a new draft with the same figures — the desk keeps the version it reviewed.',
-    hi: 'संशोधन इस ऑफ़र को वापस लेकर उन्हीं आँकड़ों के साथ नया ड्राफ़्ट खोलता है — डेस्क के पास समीक्षा किया संस्करण रहता है।',
+    en: 'This withdraws the offer and opens a new draft pre-filled with the same lines, rates, GST, freight, validity and notes — so fixing a typo costs one click. The desk keeps the version it already reviewed.',
+    hi: 'यह ऑफ़र वापस लेकर वही पंक्तियाँ, दरें, GST, भाड़ा, वैधता और टिप्पणियाँ लेकर नया ड्राफ़्ट खोलता है — टाइपो ठीक करने में एक क्लिक लगता है। डेस्क के पास समीक्षा किया संस्करण रहता है।',
   },
   freezeNote: {
-    en: 'A submitted offer cannot be edited. Withdraw it, or create a revision.',
-    hi: 'भेजे गए ऑफ़र में संपादन नहीं हो सकता। उसे वापस लें या संशोधन बनाएँ।',
+    en: 'A submitted offer cannot be edited. Use “Withdraw & Revise” — it copies every field into a new draft, so a typo costs one click, not a retype.',
+    hi: 'भेजे गए ऑफ़र में संपादन नहीं हो सकता। “वापस लेकर संशोधित करें” दबाएँ — यह सारे फ़ील्ड नए ड्राफ़्ट में कॉपी कर देता है, इसलिए टाइपो ठीक करने में दोबारा टाइप नहीं करना पड़ता।',
   },
   lineShrinkNote: {
     en: 'A draft’s lines can be added to but not removed. To use fewer lines, withdraw this draft and prepare a new offer.',

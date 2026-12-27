@@ -173,6 +173,10 @@ export default function PortalOfferList({ offers }: { offers: SupplierOffer[] })
                     <Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
                     {t(OFFER_COPY.freezeNote.en, OFFER_COPY.freezeNote.hi)}
                   </p>
+                  <p className="mt-1.5 flex items-start gap-2 text-[0.74rem] leading-relaxed text-ss-muted">
+                    <RefreshCw className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+                    {t(OFFER_COPY.reviseHint.en, OFFER_COPY.reviseHint.hi)}
+                  </p>
                 </div>
               )}
 

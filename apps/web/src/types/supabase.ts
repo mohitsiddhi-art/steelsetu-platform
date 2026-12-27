@@ -712,6 +712,11 @@ export interface Database {
           notes: string | null;
           issued_by: string | null;
           issued_at: string;
+          /**
+           * Migration 039 — which confidential supplier offer this buyer quote
+           * was priced from. Desk provenance only; never rendered to a buyer.
+           */
+          source_supplier_quote_id: string | null;
           created_at: string;
           updated_at: string;
         };
