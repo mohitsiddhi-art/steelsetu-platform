@@ -25,7 +25,7 @@ import {
 import { usePortalLang } from '@/components/portal/PortalLangProvider';
 import {
   DASHBOARD_COPY,
-  SELLER_ERP_LINKS,
+  PRIVATE_ERP_LINKS,
   dashboardCards,
   dashboardHref,
   erpTabHref,
@@ -38,7 +38,7 @@ import type { DashboardSection, ErpTabKey } from '@/types/platform';
  *
  * A buyer sees the single eight-tile grid they always had.
  *
- * A seller sees the same eight, but organised into the platform's **two layers**,
+ * Both roles see the same eight, organised into the platform's **two layers**,
  * because a seller has two jobs on one account and they must not be confused:
  *   * **Marketplace — Seller Centre**: how buyers and the desk reach them;
  *   * **My Business ERP — private workspace**: their own khata/documents/stock,
@@ -179,8 +179,13 @@ export default function PortalTileGrid({
     </ul>
   );
 
-  // A buyer has one layer, so they keep the flat grid — no regression.
-  if (role !== 'seller') return marketplaceGrid;
+  // Both roles get the two layers. A buyer's marketplace is the Buyer Centre and
+  // a seller's is the Seller Centre, but the LAYER is the same idea, so the
+  // grouping is not a seller-only affordance.
+  const centreHeading =
+    role === 'seller' ? DASHBOARD_COPY.sellerCentreHeading : DASHBOARD_COPY.buyerCentreHeading;
+  const centreBlurb =
+    role === 'seller' ? DASHBOARD_COPY.sellerCentreBlurb : DASHBOARD_COPY.buyerCentreBlurb;
 
   return (
     <div className="space-y-8">
@@ -189,8 +194,8 @@ export default function PortalTileGrid({
           id="ss-layer-marketplace"
           tone="marketplace"
           icon={Store}
-          title={t(DASHBOARD_COPY.sellerCentreHeading.en, DASHBOARD_COPY.sellerCentreHeading.hi)}
-          blurb={t(DASHBOARD_COPY.sellerCentreBlurb.en, DASHBOARD_COPY.sellerCentreBlurb.hi)}
+          title={t(centreHeading.en, centreHeading.hi)}
+          blurb={t(centreBlurb.en, centreBlurb.hi)}
         />
         {marketplaceGrid}
       </section>
@@ -205,7 +210,7 @@ export default function PortalTileGrid({
             blurb={t(DASHBOARD_COPY.erpBlurb.en, DASHBOARD_COPY.erpBlurb.hi)}
           />
           <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            {SELLER_ERP_LINKS.map((link) => {
+            {PRIVATE_ERP_LINKS.map((link) => {
               const Icon = ERP_ICONS[link.tab];
               return (
                 <li key={link.tab}>

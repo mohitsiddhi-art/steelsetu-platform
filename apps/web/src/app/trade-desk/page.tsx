@@ -9,6 +9,7 @@ import { connection } from 'next/server';
 import { redirect } from 'next/navigation';
 import { getAllRfqs } from '@/services/rfqService';
 import { getStaffIdentity, isSignedIn } from '@/services/authService';
+import { getCurrentProfile } from '@/services/userService';
 import { getSuppliers } from '@/services/platformService';
 import { getStaffOrders } from '@/services/orderService';
 import { getStaffQuotes } from '@/services/quoteService';
@@ -30,6 +31,12 @@ export default async function TradeDeskPage() {
   if (!staff && !(await isSignedIn())) {
     redirect('/user-login?next=/trade-desk');
   }
+
+  // The dashboard this page belongs to depends on who is signed in: a seller's
+  // marketplace half is the Seller Centre, a buyer's is the Buyer Centre. The
+  // back-link used to say "Seller Centre" to everyone.
+  const profile = staff ? null : await getCurrentProfile();
+  const homeRole: 'buyer' | 'seller' = profile?.role === 'seller' ? 'seller' : 'buyer';
 
   let initialRfqs: any[] = [];
   try {
@@ -79,11 +86,11 @@ export default async function TradeDeskPage() {
             {/* The other half of the dual-layer clarity: this page is the PRIVATE
                 workspace, so it links back to the marketplace half. */}
             <Link
-              href="/dashboard"
+              href={`/dashboard/${homeRole}`}
               className="ss-tap mt-4 inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-2 text-xs font-bold text-slate-200 transition-colors hover:border-slate-500 hover:text-white"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              Back to your Seller Centre
+              {homeRole === 'seller' ? 'Back to your Seller Centre' : 'Back to your dashboard'}
             </Link>
           </div>
         )}

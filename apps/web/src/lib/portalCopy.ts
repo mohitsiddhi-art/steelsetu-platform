@@ -229,6 +229,16 @@ export const DASHBOARD_COPY = {
     en: 'Private workspace — only your account can see it',
     hi: 'निजी वर्कस्पेस — केवल आपका खाता इसे देख सकता है',
   },
+  /**
+   * The marketplace half's heading. Buyer and seller both have a marketplace
+   * layer and a private ERP layer — the layer is what matters, so only the
+   * centre's NAME changes with the role.
+   */
+  buyerCentreHeading: { en: 'Marketplace — Buyer Centre', hi: 'मार्केटप्लेस — बायर सेंटर' },
+  buyerCentreBlurb: {
+    en: 'How you find steel, ask for a rate and follow what you have raised. The Singhi desk mediates every step.',
+    hi: 'स्टील कैसे खोजें, रेट कैसे माँगें और अपनी की गई पूछताछ कैसे देखें। हर चरण का माध्यम सिंघी डेस्क है।',
+  },
   sellerCentreHeading: { en: 'Marketplace — Seller Centre', hi: 'मार्केटप्लेस — सेलर सेंटर' },
   sellerCentreBlurb: {
     en: 'How buyers and the trade desk reach you: matched requirements, your offers, your community and support.',
@@ -584,15 +594,17 @@ export function dashboardCards(role: 'buyer' | 'seller'): DashboardCard[] {
 }
 
 /**
- * The private-workspace half of a seller's dashboard (Phase C batch 1).
+ * The private-workspace half of a dashboard, for BOTH roles.
  *
- * These deliberately LEAVE the Seller Centre: each opens the tenant-isolated ERP
- * on the tab it names. The accents are a different family from the marketplace
- * cards (emerald/teal/slate vs amber/blue) so one page reads as two products,
- * and a `Lock` on every tile says why. The ERP itself is unchanged — this is
- * only a doorway.
+ * A buyer and a seller each have a marketplace layer and a private books layer:
+ * per the platform's architecture anyone — buyer or seller — may keep their own
+ * offline khata in the tenant-isolated ERP. These links deliberately LEAVE the
+ * marketplace: each opens that ERP on the tab it names. The accents are a
+ * different family from the marketplace cards (emerald/teal/slate vs amber/blue)
+ * so one page reads as two products, and a `Lock` on every tile says why. The
+ * ERP itself is unchanged — this is only a doorway.
  */
-export const SELLER_ERP_LINKS: ErpLinkCard[] = [
+export const PRIVATE_ERP_LINKS: ErpLinkCard[] = [
   {
     tab: 'khata',
     title: 'Khata (udhaar)',
