@@ -5,7 +5,6 @@ import {
   Building2,
   Store,
   Users,
-  ShieldCheck,
   CheckCircle2,
   AlertTriangle,
   MapPin,
@@ -178,18 +177,13 @@ export default function SuppliersDirectoryClient({ initialSuppliers }: { initial
           Disputes &amp; Trade Grievances
         </h2>
         <p className="mt-2 max-w-3xl text-sm text-slate-300 leading-relaxed">
-          No dispute is recorded against any listing in this directory today. If a trade goes wrong,
-          the grievance is logged with the desk here — with the documentary proof the desk asks for
-          (invoice, weighbridge slip, mill test certificate) — and the outcome is recorded against the
-          listing. The desk is run by Singhi Enterprises, Burrabazar, Kolkata.
+          No dispute is recorded against any listing in this directory today. If a trade goes wrong, the
+          grievance goes to the desk — raised from this page and sent on WhatsApp or email, with the
+          documentary proof the desk asks for (invoice, weighbridge slip, mill test certificate) attached
+          to that message. Nothing is stored on this site yet; the desk records the outcome against the
+          listing by hand. The desk is run by Singhi Enterprises, Burrabazar, Kolkata.
         </p>
         <div className="mt-5 flex flex-wrap items-center gap-3">
-          <button
-            onClick={() => setDisputeTarget('Recorded disputes — Burrabazar trade desk')}
-            className="px-4 py-2.5 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-800 text-slate-200 text-xs font-mono font-semibold transition-all flex items-center gap-2"
-          >
-            <ShieldCheck className="w-4 h-4 text-blue-400" /> View recorded disputes
-          </button>
           <button
             onClick={() => setDisputeTarget('Burrabazar trade desk — grievance')}
             className="px-4 py-2.5 rounded-xl border border-amber-800/60 bg-amber-950/30 hover:bg-amber-950/50 text-amber-200 text-xs font-mono font-semibold transition-all flex items-center gap-2"
