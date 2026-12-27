@@ -1,8 +1,9 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  History,
   ArrowRight,
   ChevronDown,
   Clock,
@@ -23,6 +24,8 @@ import {
   stageTone,
 } from '@/lib/quoteStage';
 import type { QuoteStatus } from '@/services/quoteService';
+import type { QuoteTimelineEvent } from '@/services/deskFollowUpService';
+import QuoteTimeline from '@/components/crm/QuoteTimeline';
 import { NEEDS_ACTION_DAYS, deriveQuoteSignals } from '@/lib/quoteSignals';
 import { buildWhatsAppUrl, getWhatsAppNumber } from '@/lib/whatsapp';
 
@@ -45,10 +48,17 @@ import { buildWhatsAppUrl, getWhatsAppNumber } from '@/lib/whatsapp';
 export default function QuotePipeline({
   quotes,
   nowIso,
+  timelines,
 }: {
   quotes: StaffQuote[];
   /** The server's instant, so age/expiry are computed once and agree on both sides. */
   nowIso: string;
+  /**
+   * Each quotation's round trip, keyed by id. Appended by the trigger on `quotes`
+   * (migration 043), never by this component — so a missing entry means "no
+   * transitions recorded", not "not fetched".
+   */
+  timelines?: Record<string, QuoteTimelineEvent[]>;
 }) {
   const [rows, setRows] = useState<StaffQuote[]>(quotes);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -56,6 +66,7 @@ export default function QuotePipeline({
   const [noteFor, setNoteFor] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [historyFor, setHistoryFor] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'open' | 'needs'>('open');
   // SSR-safe: an empty pipeline starts collapsed so a phone is not handed a
   // full screen of "no quotations yet" before any real row exists.
@@ -210,7 +221,7 @@ export default function QuotePipeline({
           <table className="w-full min-w-[62rem]">
             <thead>
               <tr>
-                {['Quote', 'Party', 'Stage', 'Age', 'Attention', 'Total', 'Orderable by buyer', 'Move to', ''].map((h) => (
+                {['Quote', 'Party', 'Stage', 'Age', 'Attention', 'Total', 'Orderable by buyer', 'Move to', 'History'].map((h) => (
                   <th
                     key={h}
                     className="px-2 py-1.5 text-left text-[10px] font-semibold uppercase tracking-wide text-slate-500"
@@ -235,7 +246,8 @@ export default function QuotePipeline({
                 const busy = busyId === q.id;
                 const signals = signalsById.get(q.id);
                 return (
-                  <tr key={q.id}>
+                  <Fragment key={q.id}>
+                  <tr>
                     <td className="px-2 py-1.5 text-[11px]">
                       <span className="font-mono text-slate-200">{q.quoteRef}</span>
                       <button
@@ -332,9 +344,32 @@ export default function QuotePipeline({
                       )}
                     </td>
                     <td className="px-2 py-1.5">
-                      {busy && <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-400" />}
+                      <div className="flex flex-wrap items-center gap-2">
+                        {busy && <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-400" />}
+                        <button
+                          type="button"
+                          onClick={() => setHistoryFor(historyFor === q.id ? null : q.id)}
+                          aria-expanded={historyFor === q.id}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2 py-1 text-[10px] text-slate-300 hover:border-slate-500"
+                          title="Every stage change the database recorded for this quotation"
+                        >
+                          <History className="h-3 w-3" aria-hidden="true" />
+                          {(() => {
+                            const n = timelines?.[q.id]?.length ?? 0;
+                            return n === 0 ? 'none' : `${n}`;
+                          })()}
+                        </button>
+                      </div>
                     </td>
                   </tr>
+                  {historyFor === q.id && (
+                    <tr className="bg-black/30">
+                      <td colSpan={9} className="px-3 py-3">
+                        <QuoteTimeline events={timelines?.[q.id] ?? []} />
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 );
               })}
             </tbody>

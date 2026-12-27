@@ -1189,6 +1189,66 @@ export interface Database {
         Update: Partial<Database['public']['Tables']['supplier_quote_items']['Insert']>;
         Relationships: [];
       };
+      /** Migration 042 — a per-quote follow-up: owner, due date, one closure. */
+      quote_follow_ups: {
+        Row: {
+          id: string;
+          quote_id: string;
+          due_on: string;
+          channel: string;
+          note: string | null;
+          staff_assignee: string | null;
+          completed_at: string | null;
+          completed_by: string | null;
+          actor_role: string;
+          created_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          quote_id: string;
+          due_on: string;
+          channel?: string;
+          note?: string | null;
+          staff_assignee?: string | null;
+          completed_at?: string | null;
+          completed_by?: string | null;
+          actor_role?: string;
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Update: Partial<Database['public']['Tables']['quote_follow_ups']['Insert']>;
+        Relationships: [];
+      };
+      /**
+       * Migration 042/043 — the desk's append-only trail of a quotation's
+       * status round-trips. Written by a trigger on `quotes`, never by the app,
+       * and readable by staff only (043 dropped the buyer's read policy).
+       */
+      quote_status_events: {
+        Row: {
+          id: string;
+          quote_id: string;
+          from_status: string | null;
+          to_status: string;
+          note: string | null;
+          actor_role: string;
+          actor_user_id: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          quote_id: string;
+          from_status?: string | null;
+          to_status: string;
+          note?: string | null;
+          actor_role?: string;
+          actor_user_id?: string | null;
+          created_at?: string;
+        };
+        Update: Partial<Database['public']['Tables']['quote_status_events']['Insert']>;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {

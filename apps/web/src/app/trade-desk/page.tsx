@@ -5,6 +5,7 @@ import TradeDeskCrmClient from '@/components/crm/TradeDeskCrmClient';
 import QuoteBuilder, { type BuilderPrefill } from '@/components/crm/QuoteBuilder';
 import SupplierOffersDesk from '@/components/crm/SupplierOffersDesk';
 import QuotePipeline from '@/components/crm/QuotePipeline';
+import QuoteFollowUps, { type FollowUpQuoteOption } from '@/components/crm/QuoteFollowUps';
 import OrderControl from '@/components/crm/OrderControl';
 import { connection } from 'next/server';
 import { redirect } from 'next/navigation';
@@ -15,6 +16,7 @@ import { getSuppliers } from '@/services/platformService';
 import { getStaffOrders } from '@/services/orderService';
 import { getStaffQuotes } from '@/services/quoteService';
 import { getDeskOffers, getDeskRfqs, getOfferForAward } from '@/services/deskSourcingService';
+import { getDeskFollowUps, getQuoteTimelines } from '@/services/deskFollowUpService';
 
 export const instant = false;
 
@@ -76,6 +78,26 @@ export default async function TradeDeskPage({
   const deskRfqs = staff ? await getDeskRfqs() : [];
   const deskOffers = staff ? await getDeskOffers() : [];
 
+  // The CRM tracker. The trail is appended by a trigger rather than by this page,
+  // so these two reads are the only work: follow-ups to chase, and the round trip
+  // per quotation for the pipeline's expandable history.
+  const followUps = staff ? await getDeskFollowUps() : [];
+  const timelines = staff
+    ? await getQuoteTimelines(staffQuotes.map((q) => q.id))
+    : {};
+
+  // The quotations a follow-up may be logged against, and the ones the panel
+  // checks for the "needs action but nobody owns it" gap.
+  const followUpQuotes: FollowUpQuoteOption[] = staffQuotes.map((q) => ({
+    id: q.id,
+    quoteRef: q.quoteRef,
+    buyerLabel: q.buyerCompany || q.buyerName || 'Buyer',
+    status: q.status,
+    issuedAt: q.issuedAt,
+    updatedAt: q.updatedAt,
+    validUntil: q.validUntil,
+  }));
+
   /**
    * The award handoff. `?award=<offerId>` opens the builder prefilled from that
    * confidential offer — with the mill's **rate left out**, because the desk
@@ -119,7 +141,19 @@ export default async function TradeDeskPage({
             <SupplierOffersDesk rfqs={deskRfqs} offers={deskOffers} suppliers={suppliers} />
             {/* `nowIso` comes from the server so age/expiry are computed once and
                 agree on both sides of hydration. */}
-            <QuotePipeline quotes={staffQuotes} nowIso={new Date().toISOString()} />
+            <QuotePipeline
+              quotes={staffQuotes}
+              nowIso={new Date().toISOString()}
+              timelines={timelines}
+            />
+            {/* Placed straight after the pipeline: the pipeline says where a
+                quotation is, this says who is going to do something about it. */}
+            <QuoteFollowUps
+              followUps={followUps}
+              quotes={followUpQuotes}
+              nowIso={new Date().toISOString()}
+              currentUserId={staff?.id ?? null}
+            />
             <OrderControl orders={orders} />
           </>
         ) : (
