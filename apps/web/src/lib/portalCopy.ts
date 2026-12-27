@@ -373,7 +373,55 @@ export const SECTION_COPY: Record<
       hi: 'कंपनी विवरण, GSTIN, शहर और पसंदीदा भाषा।',
     },
   },
+  // --- seller-only (Phase C). A buyer never reaches these pages; the wording
+  //     says what a mill sees, and nothing about who the buyer is.
+  matched: {
+    title: { en: 'Matched RFQs', hi: 'मैच किए गए RFQ' },
+    description: {
+      en: 'Requirements the desk has routed to your mill — grade, spec, quantity, PIN and delivery window, and nothing about the buyer.',
+      hi: 'डेस्क ने आपकी मिल को जो अनुरोध भेजे — ग्रेड, स्पेक, मात्रा, पिन और डिलीवरी समय; खरीदार के बारे में कुछ नहीं।',
+    },
+  },
+  offers: {
+    title: { en: 'My Offers', hi: 'मेरे ऑफ़र' },
+    description: {
+      en: 'The rates you have quoted to the Singhi desk, and where each one stands.',
+      hi: 'आपने सिंघी डेस्क को जो दरें दीं, और हर एक की स्थिति।',
+    },
+  },
 };
+
+/**
+ * The nav order per role.
+ *
+ * The Buyer set is exactly the eight original sections. The Seller set puts the
+ * two marketplace-workflow sections first — a seller opens the portal to answer
+ * a requirement, not to browse a wishlist — and keeps the shared eight after
+ * them. Order is data, so a new section is added in one place.
+ */
+export const SECTION_ORDER_BUYER: DashboardSection[] = [
+  'wishlist',
+  'inquiries',
+  'rfqs',
+  'chat',
+  'community',
+  'tickets',
+  'searches',
+  'settings',
+];
+
+export const SECTION_ORDER_SELLER: DashboardSection[] = [
+  'matched',
+  'offers',
+  'wishlist',
+  'inquiries',
+  'rfqs',
+  'chat',
+  'community',
+  'tickets',
+  'searches',
+  'settings',
+];
 
 /**
  * The eight dashboard tiles.
@@ -752,6 +800,16 @@ export const STATUS_COPY = {
   submitted: { en: 'Submitted', hi: 'प्रस्तुत' },
   quoted: { en: 'Quoted', hi: 'कोटेशन दिया' },
   closed: { en: 'Closed', hi: 'बंद' },
+  // --- supplier offers (Phase C) ---
+  draft: { en: 'Draft', hi: 'ड्राफ़्ट' },
+  withdrawn: { en: 'Withdrawn', hi: 'वापस लिया' },
+  selected: { en: 'Selected', hi: 'चयनित' },
+  rejected: { en: 'Not selected', hi: 'चयनित नहीं' },
+  // --- requirement routing (Phase C) ---
+  sent: { en: 'Sent', hi: 'भेजा गया' },
+  viewed: { en: 'Seen', hi: 'देखा गया' },
+  declined: { en: 'Declined', hi: 'अस्वीकृत' },
+  no_response: { en: 'No response', hi: 'कोई जवाब नहीं' },
   open: { en: 'Open', hi: 'खुला' },
   in_progress: { en: 'In Progress', hi: 'प्रगति में' },
   resolved: { en: 'Resolved', hi: 'हल हुआ' },
@@ -841,6 +899,133 @@ export const COMMUNITY_COPY = {
     hi: 'समूह व्हाट्सएप पर चलते हैं। हम आपको आपके व्यवसाय का अगला खुला बैच जोड़ते हैं।',
   },
   openGroup: { en: 'Open group', hi: 'समूह खोलें' },
+} as const;
+
+// ===========================================================================
+// Seller Centre — matched requirements and offers (Phase C)
+// ===========================================================================
+
+export const MATCHED_COPY = {
+  eyebrow: { en: 'Routed by the Singhi desk', hi: 'सिंघी डेस्क द्वारा भेजा गया' },
+  grade: { en: 'Grade', hi: 'ग्रेड' },
+  spec: { en: 'Specification', hi: 'स्पेक' },
+  size: { en: 'Size', hi: 'साइज़' },
+  quantity: { en: 'Quantity', hi: 'मात्रा' },
+  category: { en: 'Category', hi: 'श्रेणी' },
+  deliveringTo: { en: 'Delivering to', hi: 'डिलीवरी स्थान' },
+  deliveryWindow: { en: 'Delivery window', hi: 'डिलीवरी समय' },
+  raisedOn: { en: 'Raised on', hi: 'तारीख' },
+  answer: { en: 'Quote this requirement', hi: 'इस अनुरोध का रेट दें' },
+  markSeen: { en: 'Mark as seen', hi: 'देखा गया चिह्नित करें' },
+  notLinked: {
+    en: 'Your account is not linked to a mill yet.',
+    hi: 'आपका खाता अभी किसी मिल से जुड़ा नहीं है।',
+  },
+  notLinkedHint: {
+    en: 'The Singhi desk links a mill account before requirements can be routed to it. Ask the desk to add yours.',
+    hi: 'अनुरोध भेजने से पहले सिंघी डेस्क मिल खाता जोड़ता है। डेस्क से अपना खाता जोड़ने को कहें।',
+  },
+  empty: {
+    en: 'No requirements routed to your mill yet.',
+    hi: 'आपकी मिल को अभी कोई अनुरोध नहीं भेजा गया।',
+  },
+  emptyHint: {
+    en: 'When the desk routes a buyer requirement to you, it appears here — without the buyer’s name, company or GSTIN.',
+    hi: 'जब डेस्क कोई खरीदार अनुरोध आपको भेजेगा, वह यहाँ दिखेगा — खरीदार का नाम, कंपनी या GSTIN के बिना।',
+  },
+  /** Explains the deliberate absence, so it does not read as a missing field. */
+  anonymity: {
+    en: 'Buyer identity is withheld by design. The desk mediates every requirement.',
+    hi: 'खरीदार की पहचान जान-बूझकर छिपाई जाती है। हर अनुरोध का माध्यम डेस्क है।',
+  },
+  filterOpen: { en: 'Awaiting your quote', hi: 'आपके रेट की प्रतीक्षा' },
+  filterAll: { en: 'All requirements', hi: 'सभी अनुरोध' },
+} as const;
+
+export const OFFER_COPY = {
+  prepare: { en: 'Prepare an offer', hi: 'ऑफ़र तैयार करें' },
+  editDraft: { en: 'Edit draft', hi: 'ड्राफ़्ट संपादित करें' },
+  submit: { en: 'Send to the desk', hi: 'डेस्क को भेजें' },
+  saveDraft: { en: 'Save as draft', hi: 'ड्राफ़्ट सेव करें' },
+  submitting: { en: 'Sending…', hi: 'भेजा जा रहा है…' },
+  saving: { en: 'Saving…', hi: 'सेव हो रहा है…' },
+  withdraw: { en: 'Withdraw', hi: 'वापस लें' },
+  withdrawConfirm: {
+    en: 'Withdraw this offer? The desk keeps the version it already saw.',
+    hi: 'यह ऑफ़र वापस लें? डेस्क के पास पहले देखा गया संस्करण रहेगा।',
+  },
+  revise: { en: 'Create a revision', hi: 'संशोधित ऑफ़र बनाएँ' },
+  reviseHint: {
+    en: 'A revision withdraws this offer and opens a new draft with the same figures — the desk keeps the version it reviewed.',
+    hi: 'संशोधन इस ऑफ़र को वापस लेकर उन्हीं आँकड़ों के साथ नया ड्राफ़्ट खोलता है — डेस्क के पास समीक्षा किया संस्करण रहता है।',
+  },
+  freezeNote: {
+    en: 'A submitted offer cannot be edited. Withdraw it, or create a revision.',
+    hi: 'भेजे गए ऑफ़र में संपादन नहीं हो सकता। उसे वापस लें या संशोधन बनाएँ।',
+  },
+  lineShrinkNote: {
+    en: 'A draft’s lines can be added to but not removed. To use fewer lines, withdraw this draft and prepare a new offer.',
+    hi: 'ड्राफ़्ट में पंक्तियाँ जोड़ी जा सकती हैं, हटाई नहीं। कम पंक्तियों के लिए यह ड्राफ़्ट वापस लेकर नया ऑफ़र बनाएँ।',
+  },
+  rateBasis: { en: 'Rate basis', hi: 'दर का आधार' },
+  perMt: { en: 'Per MT', hi: 'प्रति मीट्रिक टन' },
+  perUnit: { en: 'Per unit', hi: 'प्रति इकाई' },
+  rate: { en: 'Rate (₹/MT)', hi: 'दर (₹/मीट्रिक टन)' },
+  quantity: { en: 'Quantity (MT)', hi: 'मात्रा (मीट्रिक टन)' },
+  product: { en: 'Product', hi: 'उत्पाद' },
+  leadTime: { en: 'Lead time (days)', hi: 'लीड टाइम (दिन)' },
+  freight: { en: 'Freight (₹)', hi: 'भाड़ा (₹)' },
+  gst: { en: 'GST %', hi: 'GST %' },
+  validity: { en: 'Valid until', hi: 'वैधता तक' },
+  notes: { en: 'Notes for the desk', hi: 'डेस्क के लिए टिप्पणी' },
+  addLine: { en: 'Add a line', hi: 'पंक्ति जोड़ें' },
+  landed: { en: 'Landed total', hi: 'कुल लागत' },
+  subtotal: { en: 'Subtotal', hi: 'उप-योग' },
+  gstAmount: { en: 'GST', hi: 'GST' },
+  reference: { en: 'Offer', hi: 'ऑफ़र' },
+  requirement: { en: 'Requirement', hi: 'अनुरोध' },
+  sentOn: { en: 'Sent on', hi: 'भेजा गया' },
+  empty: { en: 'You have not quoted anything yet.', hi: 'आपने अभी कोई रेट नहीं दिया।' },
+  emptyHint: {
+    en: 'Prepare an offer against a matched requirement and it will show up here with its status.',
+    hi: 'मैच किए गए अनुरोध पर ऑफ़र तैयार करें और वह अपनी स्थिति के साथ यहाँ दिखेगा।',
+  },
+  saved: { en: 'Offer saved.', hi: 'ऑफ़र सेव हो गया।' },
+  submittedOk: {
+    en: 'Offer sent to the Singhi desk.',
+    hi: 'ऑफ़र सिंघी डेस्क को भेज दिया गया।',
+  },
+  failed: {
+    en: 'We could not save that offer. Please check the fields and try again.',
+    hi: 'हम वह ऑफ़र सेव नहीं कर सके। कृपया फ़ील्ड जाँचें और पुनः प्रयास करें।',
+  },
+  frozenByDesk: {
+    en: 'The Singhi desk has already reviewed this offer, so it can no longer be changed.',
+    hi: 'सिंघी डेस्क इस ऑफ़र की समीक्षा कर चुका है, इसलिए इसे अब बदला नहीं जा सकता।',
+  },
+  withdrawnNote: {
+    en: 'This offer was withdrawn. The desk keeps the version it received.',
+    hi: 'यह ऑफ़र वापस ले लिया गया। डेस्क के पास मिला हुआ संस्करण रहता है।',
+  },
+} as const;
+
+/**
+ * The notice a buyer sees on a seller-only page.
+ *
+ * These two sections are a mill's working tools; a buyer has no mill and no
+ * offers. Saying so plainly beats an empty table that looks broken.
+ */
+export const SELLER_ONLY_COPY = {
+  title: {
+    en: 'This part of the portal is for mills',
+    hi: 'पोर्टल का यह हिस्सा मिलों के लिए है',
+  },
+  body: {
+    en: 'Matched RFQs and offers are the Seller Centre’s side of the marketplace: the desk routes a buyer requirement to a mill, and the mill quotes back. Your account is a buyer account, so there is nothing here for you — your own quotes and orders are in your dashboard.',
+    hi: 'मैच किए गए RFQ और ऑफ़र मार्केटप्लेस का विक्रेता पक्ष हैं: डेस्क खरीदार का अनुरोध मिल को भेजता है और मिल रेट देती है। आपका खाता खरीदार खाता है, इसलिए यहाँ आपके लिए कुछ नहीं है — आपके कोटेशन और ऑर्डर आपके डैशबोर्ड में हैं।',
+  },
+  toQuotes: { en: 'See your quotes', hi: 'अपने कोटेशन देखें' },
+  toDashboard: { en: 'Back to your dashboard', hi: 'अपने डैशबोर्ड पर लौटें' },
 } as const;
 
 export const CHAT_COPY = {

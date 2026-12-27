@@ -30,6 +30,7 @@ import {
   dashboardHref,
   erpTabHref,
 } from '@/lib/portalCopy';
+import { Tag, Target } from 'lucide-react';
 import type { DashboardSection, ErpTabKey } from '@/types/platform';
 
 /**
@@ -62,6 +63,10 @@ const SECTION_ICONS: Record<DashboardSection, typeof Bookmark> = {
   tickets: LifeBuoy,
   searches: Search,
   settings: Settings,
+  // Seller-only sections. They are reached from the portal nav, not from this
+  // eight-tile grid, but the Record must still name an icon for each key.
+  matched: Target,
+  offers: Tag,
 };
 
 /** Mirrors the ERP's own `TabKey` list, so every deep-link target has an icon. */

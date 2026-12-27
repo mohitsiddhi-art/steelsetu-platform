@@ -24,6 +24,16 @@ const TONES: Record<StatusKey, string> = {
   PENDING: 'bg-ss-orange/10 text-ss-orange-2 border-ss-orange/30',
   ALLOCATED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   REJECTED: 'bg-rose-50 text-rose-700 border-rose-200',
+  // Supplier offers (Phase C) — a draft is neutral, a reviewed offer is a verdict
+  draft: 'bg-ss-muted/10 text-ss-muted border-ss-muted/25',
+  withdrawn: 'bg-ss-muted/10 text-ss-muted border-ss-muted/25',
+  selected: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  rejected: 'bg-rose-50 text-rose-700 border-rose-200',
+  // Requirement routing (Phase C)
+  sent: 'bg-ss-blue/10 text-ss-blue-deep border-ss-blue/25',
+  viewed: 'bg-ss-orange/10 text-ss-orange-2 border-ss-orange/30',
+  declined: 'bg-rose-50 text-rose-700 border-rose-200',
+  no_response: 'bg-ss-muted/10 text-ss-muted border-ss-muted/25',
   // Priority
   low: 'bg-ss-muted/10 text-ss-muted border-ss-muted/25',
   normal: 'bg-ss-blue/10 text-ss-blue-deep border-ss-blue/25',

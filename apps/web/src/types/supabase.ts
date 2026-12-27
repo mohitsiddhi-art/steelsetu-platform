@@ -1034,6 +1034,156 @@ export interface Database {
         Update: Partial<Database['public']['Tables']['erp_document_status_events']['Insert']>;
         Relationships: [];
       };
+      /**
+       * Migration 038 — who may act for a mill. A user is a member of a supplier
+       * through this table, which is what `is_supplier_member()` reads. The web
+       * app only ever reads its OWN rows (RLS: `user_id = auth.uid()`); it never
+       * writes here.
+       */
+      supplier_accounts: {
+        Row: {
+          id: string;
+          supplier_id: string;
+          user_id: string;
+          role: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          supplier_id: string;
+          user_id: string;
+          role?: string;
+          created_at?: string;
+        };
+        Update: Partial<Database['public']['Tables']['supplier_accounts']['Insert']>;
+        Relationships: [];
+      };
+      /**
+       * Migration 039 — the desk-mediated routing hop: which mill was sent which
+       * RFQ, and how far it got. `rfq_id`/`supplier_id` are immutable (guard
+       * trigger); a mill may only move `status` to viewed / quoted / declined.
+       */
+      rfq_distributions: {
+        Row: {
+          id: string;
+          rfq_id: string;
+          supplier_id: string;
+          status: string;
+          sent_at: string;
+          viewed_at: string | null;
+          responded_at: string | null;
+          supplier_quote_id: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          rfq_id: string;
+          supplier_id: string;
+          status?: string;
+          sent_at?: string;
+          viewed_at?: string | null;
+          responded_at?: string | null;
+          supplier_quote_id?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Database['public']['Tables']['rfq_distributions']['Insert']>;
+        Relationships: [];
+      };
+      /**
+       * Migration 039 — a mill's CONFIDENTIAL offer to the desk. Never visible to
+       * a buyer; the buyer sees only the separate repriced `quotes` row.
+       */
+      supplier_quotes: {
+        Row: {
+          id: string;
+          quote_ref: string;
+          distribution_id: string | null;
+          rfq_id: string;
+          supplier_id: string;
+          status: string;
+          rate_basis: string;
+          currency: string;
+          subtotal_inr: number | null;
+          freight_inr: number;
+          gst_pct: number;
+          total_inr: number | null;
+          lead_time_days: number | null;
+          valid_until: string | null;
+          notes: string | null;
+          submitted_at: string | null;
+          reviewed_by: string | null;
+          reviewed_at: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          quote_ref: string;
+          distribution_id?: string | null;
+          rfq_id: string;
+          supplier_id: string;
+          status?: string;
+          rate_basis?: string;
+          currency?: string;
+          subtotal_inr?: number | null;
+          freight_inr?: number;
+          gst_pct?: number;
+          total_inr?: number | null;
+          lead_time_days?: number | null;
+          valid_until?: string | null;
+          notes?: string | null;
+          submitted_at?: string | null;
+          reviewed_by?: string | null;
+          reviewed_at?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Database['public']['Tables']['supplier_quotes']['Insert']>;
+        Relationships: [];
+      };
+      /** Migration 039 — the lines of a confidential offer. Scoped through the parent. */
+      supplier_quote_items: {
+        Row: {
+          id: string;
+          supplier_quote_id: string;
+          position: number;
+          product_id: string | null;
+          product_name: string | null;
+          sku: string | null;
+          grade: string | null;
+          size_mm: number | null;
+          quantity_tons: number | null;
+          rate_per_ton_inr: number | null;
+          line_total_inr: number | null;
+          lead_time_days: number | null;
+          notes: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          supplier_quote_id: string;
+          position?: number;
+          product_id?: string | null;
+          product_name?: string | null;
+          sku?: string | null;
+          grade?: string | null;
+          size_mm?: number | null;
+          quantity_tons?: number | null;
+          rate_per_ton_inr?: number | null;
+          line_total_inr?: number | null;
+          lead_time_days?: number | null;
+          notes?: string | null;
+          created_at?: string;
+        };
+        Update: Partial<Database['public']['Tables']['supplier_quote_items']['Insert']>;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {
@@ -1063,6 +1213,34 @@ export interface Database {
        * Replaces the raw staff cross-tenant reads on the ERP tables. Returns
        * counts per tenant; it cannot project a party name, amount or GSTIN.
        */
+      /** Is the caller a member of this mill? (SECURITY DEFINER, migration 038.) */
+      is_supplier_member: {
+        Args: { p_supplier_id: string };
+        Returns: boolean;
+      };
+      /**
+       * The anonymised requirement inbox (SECURITY DEFINER, migration 039).
+       * Structurally cannot return buyer_name / company_name / gst_number /
+       * user_id — those columns are absent from its select list.
+       */
+      supplier_matched_requirements: {
+        Args: Record<string, never>;
+        Returns: {
+          distribution_id: string;
+          rfq_reference: string;
+          product_name: string | null;
+          category: string | null;
+          grade: string | null;
+          size_mm: number | null;
+          spec: string | null;
+          quantity_tons: number | null;
+          delivery_pincode: string | null;
+          delivery_window: string | null;
+          raised_on: string | null;
+          distribution_status: string;
+          sent_at: string | null;
+        }[];
+      };
       staff_erp_integrity: {
         Args: Record<string, never>;
         Returns: {

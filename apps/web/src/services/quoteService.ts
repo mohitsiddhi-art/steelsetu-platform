@@ -3,6 +3,7 @@ import { supabase } from '@/lib/supabase';
 import { createSupabaseServerClient } from '@/lib/supabaseServer';
 import { getStaffIdentity } from '@/services/authService';
 import { STAFF_SETTABLE_STAGES, canStaffMove } from '@/lib/quoteStage';
+import { computeQuoteTotals, lineTotal } from '@/lib/quoteMath';
 
 /**
  * Quotation data access — Module 2, Part A.
@@ -83,7 +84,9 @@ export interface QuoteView {
   total_inr: number | null;
   valid_until: string | null;
   notes: string | null;
-  supplier_name: string | null;
+  // There is deliberately no `supplier_name`: migration 040 removed the key from
+  // `get_quote_by_token()`'s payload, so a buyer-facing quote cannot carry the
+  // mill's name even if a future surface tries to render it.
   buyer_name: string | null;
   buyer_company: string | null;
   rfq_reference: string | null;
@@ -129,7 +132,6 @@ export interface MyQuote {
   token: string;
   status: QuoteStatus;
   rateBasis: RateBasis;
-  supplierName: string | null;
   rfqReference: string | null;
   subtotalInr: number | null;
   freightInr: number | null;
@@ -139,8 +141,6 @@ export interface MyQuote {
   issuedAt: string;
   items: MyQuoteItem[];
 }
-
-const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** `SS-QT-YYYY-XXXX` — matches the reference format used across the platform. */
 export function generateQuoteRef(): string {
@@ -172,13 +172,13 @@ export async function createQuote(input: CreateQuoteInput): Promise<CreateQuoteR
     return { ok: false, error: 'Add at least one line with a name and a quantity.' };
   }
 
-  const subtotal = round2(
-    lines.reduce((sum, l) => sum + Number(l.quantityTons) * Number(l.ratePerTonInr || 0), 0)
-  );
-  const freight = round2(Math.max(0, Number(input.freightInr) || 0));
-  const gstPct = Math.min(28, Math.max(0, Number(input.gstPct) || 0));
-  const gstAmount = round2(((subtotal + freight) * gstPct) / 100);
-  const total = round2(subtotal + freight + gstAmount);
+  // One shared implementation (`lib/quoteMath`) so a buyer quote and a supplier
+  // offer price the same lines identically. GST is on subtotal + freight.
+  const { subtotal, freight, gstPct, gstAmount, total } = computeQuoteTotals({
+    lines,
+    freightInr: input.freightInr,
+    gstPct: input.gstPct,
+  });
 
   const id = randomUUID();
   const quoteRef = generateQuoteRef();
@@ -193,10 +193,9 @@ export async function createQuote(input: CreateQuoteInput): Promise<CreateQuoteR
     rfq_id: input.rfqId ?? null,
     rfq_reference: input.rfqReference ?? null,
     // Provenance only: the mill is recorded by id for the desk's own records,
-    // and its NAME is never written onto a buyer-facing quote. `get_quote_by_token`
-    // still returns `supplier_name` (null here) — removing that key from the RPC
-    // is a separate migration (040), so this is a render+write fix, not the whole
-    // boundary.
+    // and its NAME is never written onto a buyer-facing quote. Migration 040 also
+    // removed the `supplier_name` key from `get_quote_by_token()`, so the field is
+    // absent from the payload as well — the boundary, not just the render.
     supplier_id: input.supplierId ?? null,
     supplier_name: null,
     buyer_name: input.buyerName ?? null,
@@ -228,7 +227,7 @@ export async function createQuote(input: CreateQuoteInput): Promise<CreateQuoteR
     size_mm: l.sizeMm ?? null,
     quantity_tons: Number(l.quantityTons),
     rate_per_ton_inr: Number(l.ratePerTonInr || 0),
-    line_total_inr: round2(Number(l.quantityTons) * Number(l.ratePerTonInr || 0)),
+    line_total_inr: lineTotal(l),
     lead_time_days: l.leadTimeDays ?? null,
     notes: l.notes?.trim() || null,
   }));
@@ -360,7 +359,6 @@ export async function getMyQuotes(): Promise<MyQuote[]> {
     token: row.token,
     status: row.status as QuoteStatus,
     rateBasis: row.rate_basis as RateBasis,
-    supplierName: row.supplier_name,
     rfqReference: row.rfq_reference,
     subtotalInr: row.subtotal_inr,
     freightInr: row.freight_inr,

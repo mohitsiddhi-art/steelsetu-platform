@@ -10,10 +10,17 @@ import {
   MessageCircle,
   Search,
   Settings,
+  Tag,
+  Target,
   Users,
 } from 'lucide-react';
 import { usePortalLang } from '@/components/portal/PortalLangProvider';
-import { dashboardHref, SECTION_COPY } from '@/lib/portalCopy';
+import {
+  dashboardHref,
+  SECTION_COPY,
+  SECTION_ORDER_BUYER,
+  SECTION_ORDER_SELLER,
+} from '@/lib/portalCopy';
 import type { DashboardSection } from '@/types/platform';
 
 /**
@@ -35,28 +42,25 @@ const SECTION_ICONS: Record<DashboardSection, typeof Bookmark> = {
   tickets: LifeBuoy,
   searches: Search,
   settings: Settings,
+  // Seller-only. Both are `Record` keys rather than optional entries, so a new
+  // section without an icon is a type error rather than an invisible nav item.
+  matched: Target,
+  offers: Tag,
 };
-
-const SECTION_ORDER: DashboardSection[] = [
-  'wishlist',
-  'inquiries',
-  'rfqs',
-  'chat',
-  'community',
-  'tickets',
-  'searches',
-  'settings',
-];
 
 export default function PortalNav({ role }: { role: 'buyer' | 'seller' }) {
   const pathname = usePathname();
   const { t } = usePortalLang();
 
+  // A seller gets two extra sections (the marketplace workflow); a buyer gets
+  // exactly the original eight. The order is data, not a literal in this file.
+  const sections = role === 'seller' ? SECTION_ORDER_SELLER : SECTION_ORDER_BUYER;
+
   return (
     <nav aria-label="Dashboard sections" className="border-b border-ss-line bg-white">
       <div className="ss-container">
         <ul className="ss-no-scrollbar -mx-1 flex gap-1 overflow-x-auto py-2">
-          {SECTION_ORDER.map((section) => {
+          {sections.map((section) => {
             const href = dashboardHref(role, section);
             const active =
               pathname === href || pathname?.startsWith(`${href}/`);

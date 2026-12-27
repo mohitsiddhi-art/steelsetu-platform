@@ -202,7 +202,15 @@ export type DashboardSection =
   | 'community'
   | 'tickets'
   | 'searches'
-  | 'settings';
+  | 'settings'
+  /**
+   * Seller-only (Phase C). `matched` is the anonymised requirement inbox the
+   * desk routes to a mill; `offers` is that mill's own confidential offers.
+   * A buyer has neither — so these appear in a seller's nav only, and the pages
+   * themselves show a buyer a notice rather than an empty list.
+   */
+  | 'matched'
+  | 'offers';
 
 /** The `/trade-desk` ERP tabs a dashboard tile may deep-link into.
  *  Mirrors `TabKey` in components/crm/TradeDeskCrmClient.tsx. */
