@@ -2,8 +2,10 @@
 
 import { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   ChevronDown,
+  Clock,
   Copy,
   Check,
   Loader2,
@@ -21,6 +23,7 @@ import {
   stageTone,
 } from '@/lib/quoteStage';
 import type { QuoteStatus } from '@/services/quoteService';
+import { NEEDS_ACTION_DAYS, deriveQuoteSignals } from '@/lib/quoteSignals';
 import { buildWhatsAppUrl, getWhatsAppNumber } from '@/lib/whatsapp';
 
 /**
@@ -31,25 +34,49 @@ import { buildWhatsAppUrl, getWhatsAppNumber } from '@/lib/whatsapp';
  * it never edits a rate, a line or a total, and it cannot set `won` — that is
  * stamped by `place_order_from_quote()` when an order actually exists, so the
  * "Won" column can never disagree with the order book.
+ *
+ * Batch 3b adds the part a stage name cannot say: how long a quotation has been
+ * sitting and whether it is about to lapse. Those are **derived** from the row's
+ * own timestamps (`lib/quoteSignals`) — nothing was stored, so there is no new
+ * column and no migration. `nowIso` is passed down from the server rather than
+ * read here, which keeps the render deterministic and the rules testable with
+ * synthetic dates.
  */
-export default function QuotePipeline({ quotes }: { quotes: StaffQuote[] }) {
+export default function QuotePipeline({
+  quotes,
+  nowIso,
+}: {
+  quotes: StaffQuote[];
+  /** The server's instant, so age/expiry are computed once and agree on both sides. */
+  nowIso: string;
+}) {
   const [rows, setRows] = useState<StaffQuote[]>(quotes);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ id: string; text: string; ok: boolean } | null>(null);
   const [noteFor, setNoteFor] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [filter, setFilter] = useState<'all' | 'open'>('open');
+  const [filter, setFilter] = useState<'all' | 'open' | 'needs'>('open');
   // SSR-safe: an empty pipeline starts collapsed so a phone is not handed a
   // full screen of "no quotations yet" before any real row exists.
   const [open, setOpen] = useState(rows.length > 0);
 
-  const visible = useMemo(
-    () =>
-      filter === 'all'
-        ? rows
-        : rows.filter((r) => !['won', 'withdrawn', 'expired'].includes(r.status)),
-    [rows, filter]
+  // Derived, never stored: age, staleness and expiry for every row in hand.
+  const now = useMemo(() => new Date(nowIso), [nowIso]);
+  const signalsById = useMemo(
+    () => new Map(rows.map((r) => [r.id, deriveQuoteSignals(r, now)])),
+    [rows, now]
+  );
+
+  const visible = useMemo(() => {
+    if (filter === 'all') return rows;
+    if (filter === 'needs') return rows.filter((r) => signalsById.get(r.id)?.needsAction);
+    return rows.filter((r) => !['won', 'withdrawn', 'expired'].includes(r.status));
+  }, [rows, filter, signalsById]);
+
+  const needsAttention = useMemo(
+    () => rows.filter((r) => signalsById.get(r.id)?.needsAction).length,
+    [rows, signalsById]
   );
 
   const counts = useMemo(() => {
@@ -122,16 +149,28 @@ export default function QuotePipeline({ quotes }: { quotes: StaffQuote[] }) {
           </p>
         </div>
         <div className="inline-flex rounded-xl border border-slate-700 bg-black/40 p-1">
-          {(['open', 'all'] as const).map((f) => (
+          {(
+            [
+              ['open', 'Open'],
+              ['needs', `Needs action${needsAttention > 0 ? ` (${needsAttention})` : ''}`],
+              ['all', 'All'],
+            ] as const
+          ).map(([f, label]) => (
             <button
               key={f}
               type="button"
               onClick={() => setFilter(f)}
-              className={`rounded-lg px-3 py-1.5 text-[11px] font-semibold capitalize transition-all ${
-                filter === f ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
+              className={`rounded-lg px-3 py-1.5 text-[11px] font-semibold transition-all ${
+                filter === f
+                  ? f === 'needs'
+                    ? 'bg-amber-600 text-white'
+                    : 'bg-blue-600 text-white'
+                  : f === 'needs' && needsAttention > 0
+                    ? 'text-amber-300 hover:text-amber-200'
+                    : 'text-slate-400 hover:text-white'
               }`}
             >
-              {f === 'open' ? 'Open' : 'All'}
+              {label}
             </button>
           ))}
         </div>
@@ -140,7 +179,7 @@ export default function QuotePipeline({ quotes }: { quotes: StaffQuote[] }) {
       {open && (
         <div id="quote-pipeline-body">
       {/* stage census — counted from the rows in hand, not asserted */}
-      <div className="mt-4 flex flex-wrap gap-2">
+      <div className="mt-4 flex flex-wrap items-center gap-2">
         {(['rate_locked', 'issued', 'negotiation', 'accepted', 'won'] as const).map((s) => (
           <span
             key={s}
@@ -149,6 +188,17 @@ export default function QuotePipeline({ quotes }: { quotes: StaffQuote[] }) {
             {stageChip(s)} {counts[s] ?? 0}
           </span>
         ))}
+        {needsAttention > 0 && (
+          <button
+            type="button"
+            onClick={() => setFilter('needs')}
+            title={`Open quotations untouched for ${NEEDS_ACTION_DAYS} days, or within ${NEEDS_ACTION_DAYS} days of their validity date.`}
+            className="inline-flex items-center gap-1.5 rounded-full border border-amber-700 bg-amber-950/40 px-2.5 py-1 text-[10px] font-bold text-amber-200 hover:border-amber-500"
+          >
+            <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+            {needsAttention} need attention
+          </button>
+        )}
       </div>
 
       {rows.length === 0 ? (
@@ -160,7 +210,7 @@ export default function QuotePipeline({ quotes }: { quotes: StaffQuote[] }) {
           <table className="w-full min-w-[62rem]">
             <thead>
               <tr>
-                {['Quote', 'Party', 'Stage', 'Total', 'Orderable by buyer', 'Move to', ''].map((h) => (
+                {['Quote', 'Party', 'Stage', 'Age', 'Attention', 'Total', 'Orderable by buyer', 'Move to', ''].map((h) => (
                   <th
                     key={h}
                     className="px-2 py-1.5 text-left text-[10px] font-semibold uppercase tracking-wide text-slate-500"
@@ -173,14 +223,17 @@ export default function QuotePipeline({ quotes }: { quotes: StaffQuote[] }) {
             <tbody className="divide-y divide-white/5">
               {visible.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-2 py-4 text-[11px] text-slate-500">
-                    No open quotations — switch to “All” to see the closed ones.
+                  <td colSpan={9} className="px-2 py-4 text-[11px] text-slate-500">
+                    {filter === 'needs'
+                      ? `Nothing needs attention — no open quotation has been untouched for ${NEEDS_ACTION_DAYS} days or is about to lapse.`
+                      : 'No open quotations — switch to “All” to see the closed ones.'}
                   </td>
                 </tr>
               )}
               {visible.map((q) => {
                 const moves = staffMovesFrom(q.status).filter((m) => canStaffMove(q.status, m));
                 const busy = busyId === q.id;
+                const signals = signalsById.get(q.id);
                 return (
                   <tr key={q.id}>
                     <td className="px-2 py-1.5 text-[11px]">
@@ -204,6 +257,42 @@ export default function QuotePipeline({ quotes }: { quotes: StaffQuote[] }) {
                         {stageChip(q.status)}
                       </span>
                     </td>
+
+                    {/* age — derived from issued_at, never stored */}
+                    <td className="ss-tabular px-2 py-1.5 text-[10px] text-slate-400">
+                      {signals?.ageDays === null || signals?.ageDays === undefined ? (
+                        '—'
+                      ) : (
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="h-3 w-3 text-slate-500" aria-hidden="true" />
+                          {signals.ageDays}d
+                        </span>
+                      )}
+                    </td>
+
+                    {/* attention — the reasons a quotation needs picking up, or a dash */}
+                    <td className="px-2 py-1.5 text-[10px]">
+                      {signals?.needsAction ? (
+                        <span className="flex flex-col gap-0.5">
+                          {signals.reasons.map((reason) => (
+                            <span
+                              key={reason}
+                              className={`inline-flex items-center gap-1 font-semibold ${
+                                signals.lapsed || signals.expiringSoon
+                                  ? 'text-amber-300'
+                                  : 'text-slate-300'
+                              }`}
+                            >
+                              <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              {reason}
+                            </span>
+                          ))}
+                        </span>
+                      ) : (
+                        <span className="text-slate-600">—</span>
+                      )}
+                    </td>
+
                     <td className="px-2 py-1.5 text-right font-mono text-[11px] text-slate-300">
                       {q.totalInr === null ? '—' : `₹${q.totalInr.toLocaleString('en-IN')}`}
                     </td>

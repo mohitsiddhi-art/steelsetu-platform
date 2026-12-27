@@ -117,7 +117,9 @@ export default async function TradeDeskPage({
           <>
             <QuoteBuilder rfqs={initialRfqs} suppliers={suppliers} prefill={prefill} />
             <SupplierOffersDesk rfqs={deskRfqs} offers={deskOffers} suppliers={suppliers} />
-            <QuotePipeline quotes={staffQuotes} />
+            {/* `nowIso` comes from the server so age/expiry are computed once and
+                agree on both sides of hydration. */}
+            <QuotePipeline quotes={staffQuotes} nowIso={new Date().toISOString()} />
             <OrderControl orders={orders} />
           </>
         ) : (
