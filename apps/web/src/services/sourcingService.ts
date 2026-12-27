@@ -406,10 +406,46 @@ async function flipDistributionToQuoted(
 }
 
 /**
+ * Promote a draft to `submitted` — deliberately its **own** write.
+ *
+ * Two reasons, both about what a failure leaves behind:
+ *
+ *  1. Migration 041 narrows the items policy to a `draft` parent, so the lines
+ *     have to be written while the offer is still a draft. Submitting first and
+ *     inserting lines afterwards would be refused outright.
+ *  2. If this write fails, the offer remains a complete **draft with its lines** —
+ *     never a submitted offer with no lines, and never a distribution marked
+ *     `quoted` against an offer that was never fully written.
+ *
+ * The `status = 'draft'` filter makes it atomic: it can only promote from draft,
+ * so a double submit changes nothing rather than re-stamping `submitted_at`.
+ */
+async function promoteToSubmitted(
+  client: SupabaseServerClient,
+  offerId: string,
+  now: string
+): Promise<boolean> {
+  const { data, error } = await client
+    .from('supplier_quotes')
+    .update({ status: 'submitted', submitted_at: now, updated_at: now })
+    .eq('id', offerId)
+    .eq('status', 'draft')
+    .select('id')
+    .maybeSingle();
+
+  if (error) {
+    console.error('[sourcingService] promote to submitted failed:', error.message);
+    return false;
+  }
+  return Boolean(data);
+}
+
+/**
  * Create an offer, or update one that is still a draft.
  *
  * `submit: false` leaves it a draft the mill can keep editing. `submit: true`
- * writes `submitted` and flips the distribution to `quoted`.
+ * writes the content as a draft, puts the lines in, promotes it to `submitted`,
+ * and only then flips the distribution to `quoted` — each step safe on its own.
  */
 export async function saveOffer(
   input: SaveOfferInput,
@@ -464,10 +500,13 @@ export async function saveOffer(
       return { ok: false, error: 'lines_cannot_shrink' };
     }
 
+    // STEP 1 — content, while the offer is still a draft. Promotion is a
+    // separate write (step 3), so the narrowed items policy never sees a
+    // submitted parent.
     const { error: headerError } = await client
       .from('supplier_quotes')
       .update({
-        status: opts.submit ? 'submitted' : 'draft',
+        status: 'draft',
         rate_basis: input.rateBasis,
         subtotal_inr: subtotal,
         freight_inr: freight,
@@ -476,7 +515,7 @@ export async function saveOffer(
         lead_time_days: input.leadTimeDays ?? null,
         valid_until: input.validUntil || null,
         notes: input.notes?.trim() || null,
-        submitted_at: opts.submit ? now : null,
+        submitted_at: null,
         updated_at: now,
       })
       .eq('id', opts.offerId);
@@ -505,6 +544,15 @@ export async function saveOffer(
       }
     }
 
+    // STEP 3 — promote, then flip. Both only on an explicit submit.
+    if (opts.submit) {
+      const promoted = await promoteToSubmitted(client, opts.offerId, now);
+      if (!promoted) {
+        // The lines are saved and the offer is still a draft — say so honestly.
+        return { ok: false, error: 'unavailable', offerId: opts.offerId };
+      }
+    }
+
     const warning = opts.submit
       ? await flipDistributionToQuoted(client, input.distributionId, opts.offerId)
       : undefined;
@@ -523,7 +571,9 @@ export async function saveOffer(
     rfq_id: resolved.rfqId,
     // Derived from membership above — never sent by the client.
     supplier_id: resolved.supplierId,
-    status: opts.submit ? 'submitted' : 'draft',
+    // Always a draft on insert: the lines land next, and the promotion is a
+    // separate write. A failure anywhere leaves a draft, never a broken offer.
+    status: 'draft',
     rate_basis: input.rateBasis,
     currency: 'INR',
     subtotal_inr: subtotal,
@@ -533,7 +583,7 @@ export async function saveOffer(
     lead_time_days: input.leadTimeDays ?? null,
     valid_until: input.validUntil || null,
     notes: input.notes?.trim() || null,
-    submitted_at: opts.submit ? now : null,
+    submitted_at: null,
     created_by: uid,
   });
 
@@ -550,6 +600,14 @@ export async function saveOffer(
     console.error('[sourcingService] offer items failed:', itemError.message);
     // The header exists as a draft with no lines — say so rather than pretend.
     return { ok: false, error: 'items_failed', offerId: id, quoteRef };
+  }
+
+  if (opts.submit) {
+    const promoted = await promoteToSubmitted(client, id, now);
+    if (!promoted) {
+      // Offer + lines exist as a draft; the desk has not been told about it.
+      return { ok: false, error: 'unavailable', offerId: id, quoteRef };
+    }
   }
 
   const warning = opts.submit
