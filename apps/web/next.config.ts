@@ -103,6 +103,37 @@ function productRedirects(): { source: string; destination: string; statusCode: 
   }
 }
 
+/**
+ * Where product photos live once a SKU has one.
+ *
+ * Migration 044 created the `product-images` bucket, and `productImagePath()`
+ * still returns `/images/products/<sku>.webp` — unchanged, so `productImageSrc()`
+ * in `lib/storefront.ts` needs no edit and the 17 photos already in
+ * `public/images/products/` keep working exactly as before.
+ *
+ * This rewrite is what closes the gap between the two: a request for a photo
+ * that is **not on disk** is served from Storage instead of 404ing.
+ *
+ * It is written in the **array form on purpose**. Per the Next.js docs, an array
+ * return is treated as `afterFiles`, and the documented order is
+ * headers -> redirects -> proxy -> beforeFiles -> `public/`+static -> afterFiles
+ * -> dynamic routes -> fallback. So a real file in `public/` always wins, and
+ * only a miss reaches Storage. Using `beforeFiles` here would have shadowed the
+ * 17 existing local photos with objects that do not exist yet.
+ *
+ * If this rewrite is ever hoisted into `beforeFiles`, that property is lost and
+ * the local photos go dark — which is why the file path above matters more than
+ * it looks.
+ */
+const SUPABASE_ORIGIN = (
+  process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://uhxdnvuagwxwedlbwavm.supabase.co'
+).replace(/\/+$/, '');
+
+const PRODUCT_IMAGE_REWRITE = {
+  source: '/images/products/:file',
+  destination: `${SUPABASE_ORIGIN}/storage/v1/object/public/product-images/products/:file`,
+};
+
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
@@ -111,6 +142,9 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return productRedirects();
+  },
+  async rewrites() {
+    return [PRODUCT_IMAGE_REWRITE];
   },
   async headers() {
     return [

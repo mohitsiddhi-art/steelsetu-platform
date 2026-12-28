@@ -13,7 +13,15 @@
 
 export type AdminRoleName = 'admin' | 'staff';
 
-export type AdminNavIcon = 'shield' | 'desk' | 'scroll' | 'moderation' | 'tasks' | 'analytics' | 'staff';
+export type AdminNavIcon =
+  | 'shield'
+  | 'desk'
+  | 'scroll'
+  | 'moderation'
+  | 'tasks'
+  | 'analytics'
+  | 'staff'
+  | 'photo';
 
 export interface AdminNavItem {
   href: string;
@@ -56,6 +64,14 @@ export const ADMIN_NAV: AdminNavItem[] = [
     label: 'ERP Audit',
     description: 'Who changed what, across the ledger and stock trails.',
     icon: 'scroll',
+    roles: ['admin'],
+    enabled: true,
+  },
+  {
+    href: '/admin/catalogue/photos',
+    label: 'Product photos',
+    description: 'Upload a photo against a SKU; it lands in the product-images bucket.',
+    icon: 'photo',
     roles: ['admin'],
     enabled: true,
   },

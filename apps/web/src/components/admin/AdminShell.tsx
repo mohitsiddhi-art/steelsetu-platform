@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 import {
+  Camera,
   Database,
   Inbox,
   ListTodo,
@@ -34,6 +35,7 @@ const ICONS: Record<AdminNavIcon, typeof Shield> = {
   tasks: ListTodo,
   analytics: Database,
   staff: Users,
+  photo: Camera,
 };
 
 export default function AdminShell({
