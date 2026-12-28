@@ -22,7 +22,7 @@ export default function TrustPage() {
             Quality Assurance & Trust
           </h1>
           <p className="text-slate-300 text-base leading-relaxed mb-8">
-            We source steel only from verified mills with documented quality certifications. If you encounter any discrepancy in weight, gauge, coating, or material specifications, use the official channel below to ensure your concern is documented and fast-tracked for resolution.
+            We source steel only from verified mills with documented quality certifications. If you encounter any discrepancy in weight, gauge, coating, or material specifications, use the channel below to reach the trade desk — your concern reaches the desk with your evidence, and the desk records the outcome against the listing.
           </p>
 
           <TrustScoreboard />
